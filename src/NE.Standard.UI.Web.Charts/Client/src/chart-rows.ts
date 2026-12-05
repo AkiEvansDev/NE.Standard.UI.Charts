@@ -54,6 +54,9 @@ export type NumberReader = (text: string) => number | null;
 /** What an item holds in the list: its row, or null for an item that is none — a null, or one whose x the server could not read. */
 export type ChartSlot = ChartRow | null;
 
+/** Raw item kept beside a sink-patched slot so a model change can re-read paths without losing streamed points; undefined for first-frame slots. */
+export type RawChartSlot = { readonly key: string; readonly item: unknown } | undefined;
+
 /** A slot per item as the server drew them; an empty list where the attribute is missing or does not parse. */
 export function readSlots(root: Element, readNumber: NumberReader): ChartSlot[] {
     const text = root.getAttribute(ChartAttributes.rows);
@@ -148,10 +151,15 @@ export function applyChange(
     model: ChartModel,
     read: PathReader,
     readNumber: NumberReader,
-    parse?: MomentParser
+    parse?: MomentParser,
+    rawSlots?: RawChartSlot[]
 ): void {
     if (action === "Reset") {
         slots.length = 0;
+
+        if (rawSlots !== undefined)
+            rawSlots.length = 0;
+
         return;
     }
 
@@ -160,7 +168,7 @@ export function applyChange(
 
     if (action === "Move") {
         for (const move of moves)
-            moveSlot(slots, indexByKey, move.key, move.oldIndex, move.newIndex);
+            moveSlot(slots, rawSlots, indexByKey, move.key, move.oldIndex, move.newIndex);
 
         return;
     }
@@ -180,7 +188,7 @@ export function applyChange(
             }
 
             if (removed.size > 0)
-                compactSlots(slots, removed);
+                compactSlots(slots, rawSlots, removed);
 
             return;
         }
@@ -191,6 +199,7 @@ export function applyChange(
 
             if (at >= 0) {
                 forget(indexByKey, slots.splice(at, 1)[0]);
+                rawSlots?.splice(at, 1);
                 reindexFrom(slots, indexByKey, at);
             }
         }
@@ -200,7 +209,9 @@ export function applyChange(
 
     for (const change of items) {
         const key = change.key ?? change.oldKey;
-        const slot = slotFromItem(change.item, change.key ?? key ?? "", model, read, readNumber, parse);
+        const resolvedKey = change.key ?? key ?? "";
+        const slot = slotFromItem(change.item, resolvedKey, model, read, readNumber, parse);
+        const rawSlot: RawChartSlot = { key: resolvedKey, item: change.item };
         // A key the list already holds is that row, whichever action names it: an Insert of one must not draw the point twice. A
         // Replace of an item that was none takes its empty slot, which no key finds.
         const held = action === "Replace" ? slotOf(slots, indexByKey, change.oldKey ?? key, change.index) : slotOf(slots, indexByKey, key, null);
@@ -209,6 +220,9 @@ export function applyChange(
             forget(indexByKey, slots[held]);
             slots[held] = slot;
 
+            if (rawSlots !== undefined)
+                rawSlots[held] = rawSlot;
+
             if (slot !== null)
                 indexByKey.set(slot.key, held);
         }
@@ -216,15 +230,36 @@ export function applyChange(
             const at = slots.length;
 
             slots.push(slot);
+            rawSlots?.push(rawSlot);
 
             if (slot !== null)
                 indexByKey.set(slot.key, at);
         }
         else {
             slots.splice(change.index, 0, slot);
+            rawSlots?.splice(change.index, 0, rawSlot);
             reindexFrom(slots, indexByKey, change.index);
         }
     }
+}
+
+/** Re-reads sink-patched slots against a new model while leaving first-frame attribute slots untouched. */
+export function reprojectSlots(
+    slots: ChartSlot[],
+    rawSlots: readonly RawChartSlot[],
+    model: ChartModel,
+    read: PathReader,
+    readNumber: NumberReader,
+    parse?: MomentParser
+): ChartSlot[] {
+    for (let i = 0; i < slots.length; i++) {
+        const raw = rawSlots[i];
+
+        if (raw !== undefined)
+            slots[i] = slotFromItem(raw.item, raw.key, model, read, readNumber, parse);
+    }
+
+    return slots;
 }
 
 /** What an item holds: its row, or none for a null item or one whose x path reads nothing, as the server's reader holds none. */
@@ -269,15 +304,22 @@ function reindexFrom(slots: readonly ChartSlot[], indexByKey: Map<string, number
     }
 }
 
-function compactSlots(slots: ChartSlot[], removed: ReadonlySet<number>): void {
+function compactSlots(slots: ChartSlot[], rawSlots: RawChartSlot[] | undefined, removed: ReadonlySet<number>): void {
     let write = 0;
 
     for (let read = 0; read < slots.length; read++) {
-        if (!removed.has(read))
+        if (!removed.has(read)) {
+            if (rawSlots !== undefined)
+                rawSlots[write] = rawSlots[read];
+
             slots[write++] = slots[read];
+        }
     }
 
     slots.length = write;
+
+    if (rawSlots !== undefined)
+        rawSlots.length = write;
 }
 
 /** The slot of the row of that key, else the empty slot at that index — an item that was none has no key to find it by; -1 for neither. */
@@ -298,7 +340,7 @@ function forget(indexByKey: Map<string, number>, slot: ChartSlot | undefined): v
 }
 
 /** A slot taken by its row's key, or an empty one by its index, to where the source moved its item. */
-function moveSlot(slots: ChartSlot[], indexByKey: Map<string, number>, key: string | null, oldIndex: number | null, newIndex: number | null): void {
+function moveSlot(slots: ChartSlot[], rawSlots: RawChartSlot[] | undefined, indexByKey: Map<string, number>, key: string | null, oldIndex: number | null, newIndex: number | null): void {
     const from = slotOf(slots, indexByKey, key, oldIndex);
 
     if (from < 0)
@@ -308,6 +350,13 @@ function moveSlot(slots: ChartSlot[], indexByKey: Map<string, number>, key: stri
     const to = newIndex === null || newIndex < 0 || newIndex > slots.length ? slots.length : newIndex;
 
     slots.splice(to, 0, slot);
+
+    if (rawSlots !== undefined) {
+        const [raw] = rawSlots.splice(from, 1);
+
+        rawSlots.splice(to, 0, raw);
+    }
+
     reindexFrom(slots, indexByKey, Math.min(from, to));
 }
 

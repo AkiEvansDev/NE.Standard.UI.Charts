@@ -9,8 +9,8 @@ import { isHorizontal, readModel, translateModel } from "./chart-model.ts";
 import type { ChartModel } from "./chart-model.ts";
 import { ChartAttributes, ChartClasses, ChartEvents, ClientNames } from "./chart-names.ts";
 import { DoublePressWait, PointPress, seriesOf } from "./chart-press.ts";
-import { applyChange, readSlots, rowsOf } from "./chart-rows.ts";
-import type { ChartRow, ChartSlot } from "./chart-rows.ts";
+import { applyChange, readSlots, reprojectSlots, rowsOf } from "./chart-rows.ts";
+import type { ChartRow, ChartSlot, RawChartSlot } from "./chart-rows.ts";
 import { valueOf } from "./chart-ticks.ts";
 import { narrowed, sameWindow, wheelWindow, zoomNotches } from "./chart-wheel.ts";
 import { clampWindow, panWindow } from "./chart-window.ts";
@@ -52,6 +52,8 @@ type ChartEntry = {
     model: ChartModel;
     /** A slot per item of the collection, an empty one for an item that is no row, so a change's index finds its row. */
     readonly slots: ChartSlot[];
+    /** Raw items for slots delivered through the collection sink, aligned with `slots`. */
+    readonly rawSlots: RawChartSlot[];
     /** What the slots hold, drawn. */
     rows: ChartRow[];
     readonly hidden: Set<string>;
@@ -235,8 +237,12 @@ export class ChartEngine {
 
         if (existing !== undefined && existing.modelText === modelText) {
             if (existing.rowsText !== rowsText) {
+                const nextSlots = readSlots(root, this.formatting.numbers.parseInvariant);
+
                 existing.slots.length = 0;
-                existing.slots.push(...readSlots(root, this.formatting.numbers.parseInvariant));
+                existing.slots.push(...nextSlots);
+                existing.rawSlots.length = 0;
+                existing.rawSlots.length = nextSlots.length;
                 existing.rows = rowsOf(existing.slots);
                 existing.rowsText = rowsText;
             }
@@ -250,12 +256,17 @@ export class ChartEngine {
             return null;
 
         const model = translateModel(written, caption => this.formatting.strings.resolve(caption));
-        const slots = readSlots(root, this.formatting.numbers.parseInvariant);
+        const keepPatchedSlots = existing !== undefined && existing.rowsText === rowsText;
+        const slots = keepPatchedSlots
+            ? reprojectSlots(existing.slots, existing.rawSlots, model, this.readPath, this.formatting.numbers.parseInvariant, this.formatting.temporal.parse)
+            : readSlots(root, this.formatting.numbers.parseInvariant);
+        const rawSlots = keepPatchedSlots ? existing.rawSlots : Array.from<RawChartSlot>({ length: slots.length });
 
         const entry: ChartEntry = {
             root,
             model,
             slots,
+            rawSlots,
             rows: rowsOf(slots),
             hidden: existing?.hidden ?? new Set<string>(),
             modelText,
@@ -447,7 +458,7 @@ export class ChartEngine {
 
         // The attribute stays as first-frame data; re-reading it would undo the patch. Only a fresh render from the server
         // writes a new one.
-        applyChange(entry.slots, change.action, change.items, change.moves, entry.model, this.readPath, this.formatting.numbers.parseInvariant, this.formatting.temporal.parse);
+        applyChange(entry.slots, change.action, change.items, change.moves, entry.model, this.readPath, this.formatting.numbers.parseInvariant, this.formatting.temporal.parse, entry.rawSlots);
         entry.rows = rowsOf(entry.slots);
 
         // A point may have arrived: a window at the far end follows one past it, as the draw works out; a reset brings none, the inserts

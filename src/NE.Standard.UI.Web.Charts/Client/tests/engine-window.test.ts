@@ -118,6 +118,7 @@ function livePage(view: Span | null, xs: readonly number[] = Array.from({ length
     let unsubscribedStrings = 0;
     // What the engine hears of a removal anywhere on the page: the handler it gave for every element's childList.
     const removals: (() => void)[] = [];
+    let mutated: ((charts: Iterable<StubElement>) => void) | null = null;
 
     Object.assign(canvas, { getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 200 }) });
     Object.assign(windowElement, {
@@ -162,9 +163,11 @@ function livePage(view: Span | null, xs: readonly number[] = Array.from({ length
             released++;
         },
         rows: { readPath: (item: unknown, path: string) => (item as Record<string, unknown>)[path] },
-        observeComponents: (_root: unknown, _selector: string, init: { readonly removed?: () => void }) => {
+        observeComponents: (_root: unknown, _selector: string, init: { readonly removed?: () => void }, handler?: (charts: Iterable<StubElement>) => void) => {
             if (init.removed !== undefined)
                 removals.push(init.removed);
+
+            mutated = handler ?? null;
 
             return {
                 disconnect: () => {
@@ -245,6 +248,17 @@ function livePage(view: Span | null, xs: readonly number[] = Array.from({ length
         setInert: (value: boolean): void => {
             inert = value;
         },
+        /** Updates the chart's model attribute while leaving its first-frame rows attribute untouched, and wakes the observer. */
+        rewriteModel: (next: Partial<ChartModel>): void => {
+            chart.setAttribute(ChartAttributes.model, JSON.stringify({ ...model, ...next }));
+            mutated?.([chart]);
+            settle();
+        },
+        arriveItem: (key: string, item: Record<string, unknown>): void => {
+            engine.applyChange({ component: real(chart), action: "Insert", items: [{ key, oldKey: null, index: null, item }], moves: [] } as unknown as Parameters<typeof engine.applyChange>[0]);
+            settle();
+        },
+        pointCount: () => chart.querySelectorAll(`[${ChartAttributes.point}]`).length,
         sent: () => sent,
         /** How many times the chart said the viewer moved its window. */
         raised: () => raised,
@@ -482,4 +496,19 @@ test("a pushed window with a non-finite bound reads as unset instead of poisonin
 
     page.push({ from: 20, to: Number.POSITIVE_INFINITY });
     assert.equal(page.window(), null);
+});
+
+test("updating the model attribute keeps points streamed through the collection sink and re-reads new series paths", () => {
+    const page = livePage(null, []);
+
+    page.arriveItem("p1", { X: 10, Value: 5, Alt: 42 });
+    page.arriveItem("p2", { X: 20, Value: 8, Alt: 84 });
+    assert.equal(page.pointCount(), 2);
+
+    page.rewriteModel({
+        markers: true,
+        series: [{ key: "alt", caption: "alt", valuePath: "Alt", sizePath: null, color: null, stepped: null, smooth: null, markers: true }]
+    });
+
+    assert.equal(page.pointCount(), 2);
 });

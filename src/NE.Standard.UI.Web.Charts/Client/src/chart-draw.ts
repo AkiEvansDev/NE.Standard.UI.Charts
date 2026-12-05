@@ -788,6 +788,7 @@ function formatValue(
 /** How wide a label is in this chart's own type; one hidden text does the measuring for all of them. */
 function measurer(canvas: SVGSVGElement): { width: (text: string) => number; release: () => void } {
     const element = document.createElementNS(SvgNamespace, "text");
+    const widths = new Map<string, number>();
 
     element.setAttribute("class", ChartClasses.label);
     element.setAttribute("visibility", "hidden");
@@ -795,9 +796,18 @@ function measurer(canvas: SVGSVGElement): { width: (text: string) => number; rel
 
     return {
         width: text => {
+            const cached = widths.get(text);
+
+            if (cached !== undefined)
+                return cached;
+
             element.textContent = text;
 
-            return element.getComputedTextLength();
+            const measured = element.getComputedTextLength();
+
+            widths.set(text, measured);
+
+            return measured;
         },
         release: () => element.remove()
     };
