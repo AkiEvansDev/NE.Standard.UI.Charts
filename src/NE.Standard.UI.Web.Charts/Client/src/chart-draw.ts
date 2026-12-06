@@ -200,6 +200,7 @@ export function drawChart(state: ChartState, formatting: ChartFormatting): Chart
 
     // A turn shared out has no axes to lay out, and no labels to measure: the sectors are the whole drawing.
     if (model.kind === ChartKinds.pie) {
+        state.root.classList.remove(ClientNames.scrubbable);
         drawPie(drawing, state, data, width, height, formats, numbers, dates, formatting, colors);
         canvas.replaceChildren(...drawing.childNodes);
 
@@ -208,6 +209,7 @@ export function drawChart(state: ChartState, formatting: ChartFormatting): Chart
 
     // Nor has a whole shared out along one bar: the parts and what they leave of the total are the whole drawing.
     if (model.kind === ChartKinds.share) {
+        state.root.classList.remove(ClientNames.scrubbable);
         drawShare(drawing, state, data, width, height, total, formats, numbers, dates, formatting, colors);
         canvas.replaceChildren(...drawing.childNodes);
 
@@ -216,6 +218,7 @@ export function drawChart(state: ChartState, formatting: ChartFormatting): Chart
 
     // Spokes round a centre rather than two axes along a box: the rings stand for the y axis, and nothing zooms or shares a tooltip.
     if (radar !== null) {
+        state.root.classList.remove(ClientNames.scrubbable);
         drawRadar(drawing, radar, state, data, visible, y, width, height, formats, numbers, dates, formatting, colors);
         canvas.replaceChildren(...drawing.childNodes);
 
@@ -226,6 +229,7 @@ export function drawChart(state: ChartState, formatting: ChartFormatting): Chart
     if (model.bare) {
         const bare = { left: 2, top: 2, width: width - 4, height: height - 4 };
 
+        state.root.classList.remove(ClientNames.scrubbable);
         drawSeries(drawing, state, visible, bare, x, y, data.categories, formats, numbers, dates, formatting, colors);
         canvas.replaceChildren(...drawing.childNodes);
 
@@ -259,6 +263,7 @@ export function drawChart(state: ChartState, formatting: ChartFormatting): Chart
 
     const rule = columns.length > 0 ? drawRule(drawing, plot, isHorizontal(model)) : null;
 
+    state.root.classList.toggle(ClientNames.scrubbable, rule !== null);
     canvas.replaceChildren(...drawing.childNodes);
 
     return { plot, x, whole: { from: whole.min, to: whole.max }, newest, columns, canvas, rule };

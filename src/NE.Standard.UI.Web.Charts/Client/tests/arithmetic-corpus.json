@@ -118,16 +118,16 @@
             "expected": "M0 100 L50 50 L100 0"
         },
         {
-            "case": "a stepped line holds each value from halfway back to halfway on",
+            "case": "a stepped line holds each value across to the next point's x",
             "points": [{ "x": 0, "y": 2 }, { "x": 5, "y": 8 }],
             "stepped": true, "smooth": false,
-            "expected": "M0 80 H25 V20 H50"
+            "expected": "M0 80 H50 V20"
         },
         {
-            "case": "a step is centred on the point it holds",
+            "case": "every step jumps at the point's own x so markers sit on the corners",
             "points": [{ "x": 0, "y": 2 }, { "x": 5, "y": 8 }, { "x": 10, "y": 4 }],
             "stepped": true, "smooth": false,
-            "expected": "M0 80 H25 V20 H75 V60 H100"
+            "expected": "M0 80 H50 V20 H100 V60"
         },
         {
             "case": "a smooth line passes through every point",
@@ -166,15 +166,21 @@
             "points": [{ "x": 0, "y": 0, "base": 2 }, { "x": 5, "y": 5, "base": 2 }, { "x": 10, "y": 10, "base": 2 }],
             "stepped": false, "smooth": false,
             "expected": "M0 100 L50 50 L100 0 L100 80 L50 80 L0 80 Z"
+        },
+        {
+            "case": "a stepped area in a stack traces the lower series' steps back without gaps",
+            "points": [{ "x": 0, "y": 5, "base": 2 }, { "x": 5, "y": 8, "base": 6 }, { "x": 10, "y": 9, "base": 4 }],
+            "stepped": true, "smooth": false,
+            "expected": "M0 50 H50 V20 H100 V10 L100 60 V40 H50 V80 H0 Z"
         }
     ],
     "segments": [
         { "case": "a straight line is a piece per pair of points", "points": [{ "x": 0, "y": 0 }, { "x": 5, "y": 5 }, { "x": 10, "y": 10 }], "stepped": false, "smooth": false, "expected": [[0, 100, 50, 50], [50, 50, 100, 0]] },
         { "case": "a gap breaks the line, and a run of one point draws nothing", "points": [{ "x": 0, "y": 0 }, { "x": 2, "y": 2 }, { "x": 4, "y": null }, { "x": 6, "y": 6 }, { "x": 8, "y": null }, { "x": 10, "y": 10 }], "stepped": false, "smooth": false, "expected": [[0, 100, 20, 80]] },
-        { "case": "a stair is across to halfway, up, and across", "points": [{ "x": 0, "y": 0 }, { "x": 10, "y": 10 }], "stepped": true, "smooth": false, "expected": [[0, 100, 50, 100], [50, 100, 50, 0], [50, 0, 100, 0]] },
-        { "case": "a step to the same value draws no rise", "points": [{ "x": 0, "y": 5 }, { "x": 10, "y": 5 }], "stepped": true, "smooth": false, "expected": [[0, 50, 50, 50], [50, 50, 100, 50]] },
+        { "case": "a stair holds across to the next x and steps onto it", "points": [{ "x": 0, "y": 0 }, { "x": 10, "y": 10 }], "stepped": true, "smooth": false, "expected": [[0, 100, 100, 100], [100, 100, 100, 0]] },
+        { "case": "a step to the same value draws no rise", "points": [{ "x": 0, "y": 5 }, { "x": 10, "y": 5 }], "stepped": true, "smooth": false, "expected": [[0, 50, 100, 50]] },
         { "case": "a zoomed line draws the pieces that reach its plot, and none wholly beside it", "points": [{ "x": 0, "y": 0 }, { "x": 1, "y": 1 }, { "x": 2, "y": 2 }, { "x": 3, "y": 3 }, { "x": 4, "y": 4 }, { "x": 5, "y": 5 }, { "x": 6, "y": 6 }, { "x": 7, "y": 7 }, { "x": 8, "y": 8 }, { "x": 9, "y": 9 }, { "x": 10, "y": 10 }], "x": { "min": 4.5, "max": 5.5, "logarithmic": false }, "stepped": false, "smooth": false, "expected": [[-50, 60, 50, 50], [50, 50, 150, 40]] },
-        { "case": "and a zoomed stair the steps that reach its plot", "points": [{ "x": 0, "y": 0 }, { "x": 1, "y": 1 }, { "x": 2, "y": 2 }, { "x": 3, "y": 3 }, { "x": 4, "y": 4 }, { "x": 5, "y": 5 }, { "x": 6, "y": 6 }, { "x": 7, "y": 7 }, { "x": 8, "y": 8 }, { "x": 9, "y": 9 }, { "x": 10, "y": 10 }], "x": { "min": 4.5, "max": 5.5, "logarithmic": false }, "stepped": true, "smooth": false, "expected": [[-100, 60, 0, 60], [0, 60, 0, 50], [0, 50, 100, 50], [100, 50, 100, 40], [100, 40, 200, 40]] }
+        { "case": "and a zoomed stair the steps that reach its plot", "points": [{ "x": 0, "y": 0 }, { "x": 1, "y": 1 }, { "x": 2, "y": 2 }, { "x": 3, "y": 3 }, { "x": 4, "y": 4 }, { "x": 5, "y": 5 }, { "x": 6, "y": 6 }, { "x": 7, "y": 7 }, { "x": 8, "y": 8 }, { "x": 9, "y": 9 }, { "x": 10, "y": 10 }], "x": { "min": 4.5, "max": 5.5, "logarithmic": false }, "stepped": true, "smooth": false, "expected": [[-50, 60, 50, 60], [50, 60, 50, 50], [50, 50, 150, 50]] }
     ],
     "curves": [
         { "case": "a curve is cut into pieces about four long, from its first point to its last", "points": [{ "x": 0, "y": 0 }, { "x": 10, "y": 10 }], "expectedCount": 36, "expectedStart": [0, 100], "expectedEnd": [100, 0], "expectedLongest": 4.907432607771873 },

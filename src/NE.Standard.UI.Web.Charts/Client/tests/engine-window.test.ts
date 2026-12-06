@@ -16,9 +16,9 @@ class StubMouseEvent {
     public readonly type: string;
     public readonly target: StubElement;
     public readonly clientX: number;
-    public readonly clientY = 100;
+    public clientY = 100;
     public readonly button = 0;
-    public readonly pointerType = "mouse";
+    public pointerType = "mouse";
     public defaultPrevented = false;
 
     public constructor(type: string, target: StubElement, clientX: number) {
@@ -32,7 +32,16 @@ class StubMouseEvent {
     }
 }
 
-class StubPointerEvent extends StubMouseEvent {}
+class StubPointerEvent extends StubMouseEvent {
+    public readonly pointerId: number;
+
+    public constructor(type: string, target: StubElement, clientX: number, pointerType = "mouse", pointerId = 0, clientY = 100) {
+        super(type, target, clientX);
+        this.pointerType = pointerType;
+        this.pointerId = pointerId;
+        this.clientY = clientY;
+    }
+}
 
 class StubWheelEvent extends StubMouseEvent {}
 
@@ -256,6 +265,23 @@ function livePage(view: Span | null, xs: readonly number[] = Array.from({ length
         },
         arriveItem: (key: string, item: Record<string, unknown>): void => {
             engine.applyChange({ component: real(chart), action: "Insert", items: [{ key, oldKey: null, index: null, item }], moves: [] } as unknown as Parameters<typeof engine.applyChange>[0]);
+            settle();
+        },
+        pinch: (firstStart: number, secondStart: number, firstEnd: number, secondEnd: number): void => {
+            fire(listeners, "pointerdown", new StubPointerEvent("pointerdown", canvas, firstStart, "touch", 1));
+            fire(listeners, "pointerdown", new StubPointerEvent("pointerdown", canvas, secondStart, "touch", 2));
+            fire(windowListeners, "pointermove", new StubPointerEvent("pointermove", canvas, firstEnd, "touch", 1));
+            fire(windowListeners, "pointermove", new StubPointerEvent("pointermove", canvas, secondEnd, "touch", 2));
+            fire(windowListeners, "pointerup", new StubPointerEvent("pointerup", canvas, firstEnd, "touch", 1));
+            fire(windowListeners, "pointerup", new StubPointerEvent("pointerup", canvas, secondEnd, "touch", 2));
+            settle();
+        },
+        dragWithStraySecondPointer: (by: number): void => {
+            fire(listeners, "pointerdown", new StubPointerEvent("pointerdown", canvas, 200, "mouse", 1));
+            fire(windowListeners, "pointermove", new StubPointerEvent("pointermove", canvas, 200 + by, "mouse", 1));
+            // A stray move from another pointer id must not hijack the active pan.
+            fire(windowListeners, "pointermove", new StubPointerEvent("pointermove", canvas, 20, "mouse", 9));
+            fire(windowListeners, "pointerup", new StubPointerEvent("pointerup", canvas, 200 + by, "mouse", 1));
             settle();
         },
         pointCount: () => chart.querySelectorAll(`[${ChartAttributes.point}]`).length,
@@ -511,4 +537,26 @@ test("updating the model attribute keeps points streamed through the collection 
     });
 
     assert.equal(page.pointCount(), 2);
+});
+
+test("two-finger pinch zooms a zoomable chart's window in and out and sends once on release, while single-pointer pan ignores other pointer ids", () => {
+    const page = livePage(null);
+
+    // Spreading two fingers from 80 px apart to 160 px apart narrows the visible range around their midpoint.
+    page.pinch(160, 240, 120, 280);
+
+    const zoomed = JSON.parse(page.window() ?? "null") as Span | null;
+
+    assert.notEqual(zoomed, null);
+    assert.ok(zoomed!.to - zoomed!.from < 80);
+    assert.equal(page.sent(), 1);
+    assert.equal(page.raised(), 1);
+
+    // Panning with pointerId 1 ignores stray moves from pointerId 9.
+    const beforePan = JSON.parse(page.window()!) as Span;
+    page.dragWithStraySecondPointer(-40);
+    const afterPan = JSON.parse(page.window()!) as Span;
+
+    assert.ok(Math.abs((afterPan.to - afterPan.from) - (beforePan.to - beforePan.from)) < 1e-6);
+    assert.ok(afterPan.from > beforePan.from);
 });

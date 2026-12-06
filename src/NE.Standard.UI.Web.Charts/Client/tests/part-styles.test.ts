@@ -51,3 +51,8 @@ test("a share bar's rest and the gauge's ring are the core's track share", () =>
     // The first is the screen's; forced colours paint it in the system's own.
     assert.equal(values(".ui-chart__rest", "fill")[0], `color-mix(in srgb, var(--ui-faint-base, var(--ui-color-on-surface)) ${Number(share) * 100}%, transparent)`);
 });
+
+test("both zoomable and scrubbable band plots claim the band axis from browser pan", () => {
+    assert.deepEqual(values(".ui-chart--zoomable > .ui-chart__area,\n.ui-chart--scrubbable > .ui-chart__area", "touch-action"), ["pan-y"]);
+    assert.deepEqual(values(".ui-chart--zoomable.ui-chart--horizontal > .ui-chart__area,\n.ui-chart--scrubbable.ui-chart--horizontal > .ui-chart__area", "touch-action"), ["pan-x"]);
+});

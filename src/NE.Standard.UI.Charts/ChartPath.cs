@@ -133,23 +133,17 @@ public static class ChartPath
         }
     }
 
-    /// <summary>The stair <see cref="AppendSteps"/> draws: across to halfway, up or down to the next value, and across to the last point.</summary>
+    /// <summary>The stair <see cref="AppendSteps"/> draws: each value holds across to the next point's x, then steps up or down onto it.</summary>
     private static void AddStepPieces(List<ChartSegment> segments, List<(double X, double Y)> run, ChartPlot plot)
     {
-        var atX = run[0].X;
-        var atY = run[0].Y;
-
         for (var i = 1; i < run.Count; i++)
         {
-            var middle = (run[i - 1].X + run[i].X) / 2;
+            (var fromX, var fromY) = run[i - 1];
+            (var toX, var toY) = run[i];
 
-            AddShownSegment(segments, plot, atX, atY, middle, atY);
-            AddShownSegment(segments, plot, middle, atY, middle, run[i].Y);
-            atX = middle;
-            atY = run[i].Y;
+            AddShownSegment(segments, plot, fromX, fromY, toX, fromY);
+            AddShownSegment(segments, plot, toX, fromY, toX, toY);
         }
-
-        AddShownSegment(segments, plot, atX, atY, run[^1].X, atY);
     }
 
     /// <summary>A piece from one place to another, left out where it lies wholly beside the plot.</summary>
@@ -287,8 +281,8 @@ public static class ChartPath
     }
 
     /// <summary>
-    /// A stair centred on its points: a value holds from halfway back to halfway on, so a point's mark sits mid-step, not on
-    /// a corner.
+    /// Step-after interpolation: each value holds across to the next point's x, where the step jumps to the new value so every point's
+    /// marker sits on its corner.
     /// </summary>
     private static void AppendSteps(StringBuilder builder, List<(double X, double Y)> run)
     {
@@ -297,16 +291,11 @@ public static class ChartPath
 
         for (var i = 1; i < run.Count; i++)
         {
-            var middle = (run[i - 1].X + run[i].X) / 2;
-
             _ = builder.Append(" H");
-            AppendCoord(builder, middle);
+            AppendCoord(builder, run[i].X);
             _ = builder.Append(" V");
             AppendCoord(builder, run[i].Y);
         }
-
-        _ = builder.Append(" H");
-        AppendCoord(builder, run[^1].X);
     }
 
     /// <summary>One segment as a cubic whose handles follow the points on either side — a Catmull-Rom curve, which passes through every point.</summary>
@@ -370,8 +359,23 @@ public static class ChartPath
         _ = builder.Append(' ');
         AppendCoord(builder, bottom[0].Y);
 
-        AppendSegments(builder, bottom, stepped, smooth);
+        if (stepped)
+            AppendReverseSteps(builder, bottom);
+        else
+            AppendSegments(builder, bottom, false, smooth);
 
         _ = builder.Append(" Z");
+    }
+
+    /// <summary>Walks a step-after run backward along a stacked band's base so the lower edge meets the series underneath without gaps.</summary>
+    private static void AppendReverseSteps(StringBuilder builder, List<(double X, double Y)> bottom)
+    {
+        for (var i = 1; i < bottom.Count; i++)
+        {
+            _ = builder.Append(" V");
+            AppendCoord(builder, bottom[i].Y);
+            _ = builder.Append(" H");
+            AppendCoord(builder, bottom[i].X);
+        }
     }
 }

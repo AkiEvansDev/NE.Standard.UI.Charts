@@ -24,16 +24,16 @@ test("a line joins its points, the low end of the range at the bottom", () => {
     assert.equal(linePath(points, scale, scale, plot, false, false), "M0 100 L50 50 L100 0");
 });
 
-test("a stepped line holds each value from halfway back to halfway on", () => {
+test("a stepped line holds each value across to the next point's x and steps onto its corner", () => {
     const points = [point("a", 0, 2), point("b", 5, 8)];
 
-    assert.equal(linePath(points, scale, scale, plot, true, false), "M0 80 H25 V20 H50");
+    assert.equal(linePath(points, scale, scale, plot, true, false), "M0 80 H50 V20");
 });
 
-test("a step is centred on the point it holds, so the jump falls between two of them", () => {
+test("every step jumps at the point's own x so markers sit on the corners", () => {
     const points = [point("a", 0, 2), point("b", 5, 8), point("c", 10, 4)];
 
-    assert.equal(linePath(points, scale, scale, plot, true, false), "M0 80 H25 V20 H75 V60 H100");
+    assert.equal(linePath(points, scale, scale, plot, true, false), "M0 80 H50 V20 H100 V60");
 });
 
 test("a smooth line passes through every point", () => {

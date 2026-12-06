@@ -85,6 +85,7 @@ export const ChartVariables = {
 export const ClientNames = {
     rule: "ui-chart__rule",
     ruleOn: "ui-chart__rule--on",
+    scrubbable: "ui-chart--scrubbable",
     dragging: "ui-chart--dragging",
     backSeries: "ui-chart__series--back",
     frontBar: "ui-chart__bar--front",

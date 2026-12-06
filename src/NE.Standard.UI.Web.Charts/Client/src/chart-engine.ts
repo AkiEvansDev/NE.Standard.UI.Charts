@@ -36,6 +36,8 @@ const PagePixels = 800;
 const MostNotches = 3;
 /** A press that moved this far was a drag, and the point under it is not what the viewer meant to press. */
 const DragSlack = 3;
+/** Minimum two-finger distance in pixels so two fingers nearly touching never divide by zero. */
+const MinPinchSpan = 12;
 const LegendEntrySelector = `.${ChartClasses.legendEntry}`;
 const BarSelector = `.${ChartClasses.bar}`;
 
@@ -87,12 +89,37 @@ type ChartEntry = {
     bar: BarKey | null;
 };
 
-/** The drag in hand: the chart, where the press started along its band axis, and the window it started from. */
+/** The drag in hand: the chart, which pointer holds it, where the press started along its band axis, and the window it started from. */
 type Drag = {
     readonly root: HTMLElement;
+    readonly pointerId: number;
     readonly start: number;
     readonly window: Span;
     moved: number;
+};
+
+type TouchPoint = {
+    readonly root: HTMLElement;
+    x: number;
+    y: number;
+};
+
+type Pinch = {
+    readonly root: HTMLElement;
+    readonly fingers: readonly [number, number];
+    readonly window: Span;
+    readonly anchorAt: number;
+    readonly startShare: number;
+    readonly distance: number;
+    moved: boolean;
+};
+
+type Scrub = {
+    readonly root: HTMLElement;
+    readonly pointerId: number;
+    readonly startX: number;
+    readonly startY: number;
+    active: boolean;
 };
 
 export class ChartEngine {
@@ -123,6 +150,11 @@ export class ChartEngine {
     private disposed = false;
     private drag: Drag | null = null;
     private stopDrag: (() => void) | null = null;
+    private readonly touches = new Map<number, TouchPoint>();
+    private pinch: Pinch | null = null;
+    private scrub: Scrub | null = null;
+    private scrubbed = false;
+    private stopTouch: (() => void) | null = null;
     /** Whether the press that just ended moved the window, which is what keeps a drag from reading as a click on a point. */
     private dragged = false;
     /** The wheel's own settling, per chart: the timer its window waits on before it is sent. */
@@ -186,6 +218,7 @@ export class ChartEngine {
         // Only a chart the author made zoomable answers the wheel and the drag, so a page still scrolls under the rest.
         listen("wheel", domEvent => this.onWheel(domEvent), { capture: true, passive: false });
         listen("pointerdown", domEvent => this.onDragStart(domEvent));
+        listen("pointerdown", domEvent => this.onTouchDown(domEvent));
         listen("dblclick", domEvent => this.onReset(domEvent));
 
         // One tooltip for every series at an x: the browser shows the words, the framework places them by the pointer. A chart
@@ -386,6 +419,10 @@ export class ChartEngine {
 
         this.pointPress.cancel();
         this.stopDrag?.();
+        this.stopTouch?.();
+        this.touches.clear();
+        this.pinch = null;
+        this.scrub = null;
 
         if (this.drag !== null) {
             this.drag.root.classList.remove(ClientNames.dragging);
@@ -682,6 +719,10 @@ export class ChartEngine {
     private onDragStart(domEvent: Event): void {
         // A new press: whatever the last one was, the click that follows this one is its own.
         this.dragged = false;
+        this.scrubbed = false;
+
+        if (this.pinch !== null)
+            return;
 
         const found = this.zoomable(domEvent);
         const shown = found === null ? null : shownWindow(found.entry.view, found.frame.whole);
@@ -690,8 +731,10 @@ export class ChartEngine {
         if (found === null || shown === null || !(domEvent instanceof PointerEvent) || domEvent.button !== 0)
             return;
 
+        const pointerId = pointerIdOf(domEvent);
+
         this.stopDrag?.();
-        this.drag = { root: found.root, start: along(domEvent, isHorizontal(found.entry.model)), window: shown, moved: 0 };
+        this.drag = { root: found.root, pointerId, start: along(domEvent, isHorizontal(found.entry.model)), window: shown, moved: 0 };
 
         const move = (event: Event): void => this.onDragMove(event);
         const stop = (): void => {
@@ -702,7 +745,10 @@ export class ChartEngine {
             if (this.stopDrag === stop)
                 this.stopDrag = null;
         };
-        const end = (): void => {
+        const end = (event: Event): void => {
+            if (event instanceof PointerEvent && pointerIdOf(event) !== pointerId)
+                return;
+
             stop();
             this.onDragEnd();
         };
@@ -718,7 +764,7 @@ export class ChartEngine {
         const drag = this.drag;
         const entry = drag === null ? undefined : this.charts.get(drag.root);
 
-        if (drag === null || entry === undefined || entry.frame === null || !(domEvent instanceof PointerEvent))
+        if (drag === null || entry === undefined || entry.frame === null || !(domEvent instanceof PointerEvent) || pointerIdOf(domEvent) !== drag.pointerId)
             return;
 
         // The chart turned disabled or loading in the middle of the drag: the window stays where the drag had it.
@@ -758,6 +804,197 @@ export class ChartEngine {
         }
 
         this.drag = null;
+    }
+
+    /** Tracks touch fingers for two-finger pinch-zoom on zoomable plots and one-finger column scrubbing on unpanned plots. */
+    private onTouchDown(domEvent: Event): void {
+        if (!isFinger(domEvent) || !(domEvent instanceof PointerEvent))
+            return;
+
+        const element = this.answering(domEvent.target);
+        const root = element?.closest<HTMLElement>(RootSelector) ?? null;
+        const entry = root === null ? undefined : this.charts.get(root);
+
+        if (element === null || root === null || entry === undefined || entry.frame === null || element.closest(AreaSelector) === null)
+            return;
+
+        const box = entry.frame.canvas.getBoundingClientRect();
+
+        if (!withinPlot(entry.frame, domEvent.clientX - box.left, domEvent.clientY - box.top))
+            return;
+
+        const id = pointerIdOf(domEvent);
+
+        if (entry.model.zoomable) {
+            this.touches.set(id, { root, x: domEvent.clientX, y: domEvent.clientY });
+            this.ensureTouchListeners();
+
+            const pair = [...this.touches.entries()].filter(([, point]) => point.root === root);
+
+            if (this.pinch === null && pair.length === 2) {
+                this.cancelDragForPinch(entry);
+                this.scrub = null;
+                this.pointPress.cancel();
+                this.closeShared();
+
+                const [[firstId, first], [secondId, second]] = pair;
+                const midX = (first.x + second.x) / 2;
+                const midY = (first.y + second.y) / 2;
+                const distance = Math.max(MinPinchSpan, Math.hypot(second.x - first.x, second.y - first.y));
+                const current = shownWindow(entry.view, entry.frame.whole) ?? entry.frame.whole;
+                const startShare = shareAt(midX, midY, entry.frame, isHorizontal(entry.model));
+                const anchorAt = valueOf({ ...entry.frame.x, min: current.from, max: current.to }, startShare);
+
+                this.pinch = { root, fingers: [firstId, secondId], window: current, anchorAt, startShare, distance, moved: false };
+                return;
+            }
+        }
+
+        if (this.pinch === null && this.drag === null && entry.frame.columns.length > 0 && entry.frame.rule !== null) {
+            this.scrub = { root, pointerId: id, startX: domEvent.clientX, startY: domEvent.clientY, active: false };
+            this.ensureTouchListeners();
+        }
+    }
+
+    private cancelDragForPinch(entry: ChartEntry): void {
+        if (this.drag === null)
+            return;
+
+        const previous = this.drag;
+
+        this.stopDrag?.();
+        this.drag = null;
+        previous.root.classList.remove(ClientNames.dragging);
+
+        if (previous.moved > DragSlack && entry.frame !== null) {
+            entry.view = narrowed(previous.window, entry.frame.whole);
+            anchor(entry);
+        }
+    }
+
+    private ensureTouchListeners(): void {
+        if (this.stopTouch !== null)
+            return;
+
+        const move = (event: Event): void => this.onTouchMove(event);
+        const up = (event: Event): void => this.onTouchUp(event, false);
+        const cancel = (event: Event): void => this.onTouchUp(event, true);
+        const stop = (): void => {
+            window.removeEventListener("pointermove", move, true);
+            window.removeEventListener("pointerup", up, true);
+            window.removeEventListener("pointercancel", cancel, true);
+
+            if (this.stopTouch === stop)
+                this.stopTouch = null;
+        };
+
+        this.stopTouch = stop;
+        window.addEventListener("pointermove", move, true);
+        window.addEventListener("pointerup", up, true);
+        window.addEventListener("pointercancel", cancel, true);
+    }
+
+    private onTouchMove(domEvent: Event): void {
+        if (!isFinger(domEvent) || !(domEvent instanceof PointerEvent))
+            return;
+
+        const id = pointerIdOf(domEvent);
+        const tracked = this.touches.get(id);
+
+        if (tracked !== undefined) {
+            tracked.x = domEvent.clientX;
+            tracked.y = domEvent.clientY;
+        }
+
+        const pinch = this.pinch;
+
+        if (pinch !== null && pinch.fingers.includes(id)) {
+            const entry = this.charts.get(pinch.root);
+            const a = this.touches.get(pinch.fingers[0]);
+            const b = this.touches.get(pinch.fingers[1]);
+
+            if (entry === undefined || entry.frame === null || a === undefined || b === undefined || this.states.isInert(pinch.root))
+                return;
+
+            const currentDistance = Math.max(MinPinchSpan, Math.hypot(b.x - a.x, b.y - a.y));
+            const horizontal = isHorizontal(entry.model);
+            const currentShare = shareAt((a.x + b.x) / 2, (a.y + b.y) / 2, entry.frame, horizontal);
+            const factor = pinch.distance / currentDistance;
+            const scaled = wheelWindow(pinch.window, entry.frame.whole, pinch.anchorAt, factor);
+            const next = scaled === null
+                ? null
+                : narrowed(panWindow(scaled, (pinch.startShare - currentShare) * (scaled.to - scaled.from), entry.frame.whole.from, entry.frame.whole.to), entry.frame.whole);
+
+            pinch.moved = true;
+            this.dragged = true;
+            entry.view = next;
+            entry.follow = false;
+            entry.moved = true;
+            this.schedule(pinch.root);
+            anchor(entry);
+            return;
+        }
+
+        const scrub = this.scrub;
+
+        if (scrub === null || scrub.pointerId !== id || this.drag !== null)
+            return;
+
+        const entry = this.charts.get(scrub.root);
+
+        if (entry === undefined || entry.frame === null || this.states.isInert(scrub.root))
+            return;
+
+        const dx = Math.abs(domEvent.clientX - scrub.startX);
+        const dy = Math.abs(domEvent.clientY - scrub.startY);
+        const horizontal = isHorizontal(entry.model);
+        const alongDelta = horizontal ? dy : dx;
+        const crossDelta = horizontal ? dx : dy;
+
+        if (!scrub.active) {
+            if (crossDelta > DragSlack && crossDelta > alongDelta) {
+                this.scrub = null;
+                return;
+            }
+
+            if (alongDelta <= DragSlack)
+                return;
+
+            scrub.active = true;
+        }
+
+        this.scrubbed = true;
+        this.dragged = true;
+        this.showColumn(scrub.root, entry, domEvent, false);
+    }
+
+    private onTouchUp(domEvent: Event, cancelled: boolean): void {
+        if (!isFinger(domEvent) || !(domEvent instanceof PointerEvent))
+            return;
+
+        const id = pointerIdOf(domEvent);
+
+        this.touches.delete(id);
+
+        if (this.pinch !== null && this.pinch.fingers.includes(id)) {
+            const finished = this.pinch;
+
+            this.pinch = null;
+            this.dragged = true;
+
+            if (!cancelled && finished.moved)
+                this.send(finished.root);
+        }
+
+        if (this.scrub !== null && this.scrub.pointerId === id) {
+            if (cancelled && this.scrub.active)
+                this.closeShared();
+
+            this.scrub = null;
+        }
+
+        if (this.touches.size === 0 && this.scrub === null)
+            this.stopTouch?.();
     }
 
     /**
@@ -852,7 +1089,10 @@ export class ChartEngine {
         const root = target?.closest<HTMLElement>(RootSelector) ?? null;
         const entry = root === null ? undefined : this.charts.get(root);
 
-        this.closeShared();
+        if (!this.scrubbed)
+            this.closeShared();
+
+        this.scrubbed = false;
 
         if (this.tapped !== null && this.tapped !== root)
             this.letGo(this.tapped);
@@ -1075,6 +1315,10 @@ function shownWindow(view: Span | null, whole: Span): Span | null {
 
 /** Where a pointer stands along the band axis of the plot, from none of it to all of it. */
 function share(domEvent: MouseEvent, frame: ChartFrame, horizontal: boolean): number {
+    return shareAt(domEvent.clientX, domEvent.clientY, frame, horizontal);
+}
+
+function shareAt(clientX: number, clientY: number, frame: ChartFrame, horizontal: boolean): number {
     const length = horizontal ? frame.plot.height : frame.plot.width;
 
     if (length <= 0)
@@ -1082,8 +1326,13 @@ function share(domEvent: MouseEvent, frame: ChartFrame, horizontal: boolean): nu
 
     const box = frame.canvas.getBoundingClientRect();
     const start = horizontal ? box.top + frame.plot.top : box.left + frame.plot.left;
+    const at = horizontal ? clientY : clientX;
 
-    return Math.min(Math.max((along(domEvent, horizontal) - start) / length, 0), 1);
+    return Math.min(Math.max((at - start) / length, 0), 1);
+}
+
+function pointerIdOf(domEvent: PointerEvent): number {
+    return typeof domEvent.pointerId === "number" ? domEvent.pointerId : 0;
 }
 
 /** The pointer's place along the band axis: across the page, or down it where the chart lies on its side. */

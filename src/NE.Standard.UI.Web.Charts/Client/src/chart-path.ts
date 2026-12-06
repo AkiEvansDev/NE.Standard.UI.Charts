@@ -117,21 +117,15 @@ function addRunPieces(segments: Segment[], run: readonly Vertex[], stepped: bool
     }
 }
 
-/** The stair `steps` draws: across to halfway, up or down to the next value, and across to the last point. */
+/** The stair `steps` draws: each value holds across to the next point's x, then steps up or down onto it. */
 function addStepPieces(segments: Segment[], run: readonly Vertex[], plot: Plot): void {
-    let atX = run[0].x;
-    let atY = run[0].y;
-
     for (let i = 1; i < run.length; i++) {
-        const middle = (run[i - 1].x + run[i].x) / 2;
+        const from = run[i - 1];
+        const to = run[i];
 
-        addShownSegment(segments, plot, atX, atY, middle, atY);
-        addShownSegment(segments, plot, middle, atY, middle, run[i].y);
-        atX = middle;
-        atY = run[i].y;
+        addShownSegment(segments, plot, from.x, from.y, to.x, from.y);
+        addShownSegment(segments, plot, to.x, from.y, to.x, to.y);
     }
-
-    addShownSegment(segments, plot, atX, atY, run[run.length - 1].x, atY);
 }
 
 /** A piece from one place to another, left out where it lies wholly beside the plot. */
@@ -317,8 +311,8 @@ function segments(run: readonly Vertex[], from: number, to: number, stepped: boo
 }
 
 /**
- * A stair centred on its points: a value holds from halfway back to halfway on, so a point's mark sits mid-step, not on a
- * corner.
+ * Step-after interpolation: each value holds across to the next point's x, where the step jumps to the new value so every point's
+ * marker sits on its corner.
  */
 function steps(run: readonly Vertex[], from: number, to: number): string {
     if (to - from < 1)
@@ -327,9 +321,19 @@ function steps(run: readonly Vertex[], from: number, to: number): string {
     let result = "";
 
     for (let i = from + 1; i <= to; i++)
-        result += ` H${coord((run[i - 1].x + run[i].x) / 2)} V${coord(run[i].y)}`;
+        result += ` H${coord(run[i].x)} V${coord(run[i].y)}`;
 
-    return result + ` H${coord(run[to].x)}`;
+    return result;
+}
+
+/** Walks a step-after run backward along a stacked band's base so the lower edge meets the series underneath without gaps. */
+function reverseSteps(bottom: readonly Vertex[], from: number, to: number): string {
+    let result = "";
+
+    for (let i = from + 1; i <= to; i++)
+        result += ` V${coord(bottom[i].y)} H${coord(bottom[i].x)}`;
+
+    return result;
 }
 
 /** One segment as a cubic whose handles follow the points on either side — a Catmull-Rom curve, which passes through every point. */
@@ -385,5 +389,5 @@ function appendBand(
 
     result += ` L${coord(bottom[bottomFrom].x)} ${coord(bottom[bottomFrom].y)}`;
 
-    return result + segments(bottom, bottomFrom, bottomTo, stepped, smooth) + " Z";
+    return result + (stepped ? reverseSteps(bottom, bottomFrom, bottomTo) : segments(bottom, bottomFrom, bottomTo, false, smooth)) + " Z";
 }

@@ -84,15 +84,20 @@
         display: none;
     }
 
-// A chart the viewer may move is taken in hand: the drag is the chart's, never a text selection or the browser's own pan across
-// the band axis (down it where bars lie on their side), and the cursor says so — grabbing once a drag is past its slack.
-.ui-chart--zoomable > .ui-chart__area {
-    cursor: grab;
+// A chart the viewer may move or scrub across its band axis is taken in hand: the drag is the chart's, never a text selection or the
+// browser's own pan across the band axis (down it where bars lie on their side), while the perpendicular axis still scrolls the page.
+.ui-chart--zoomable > .ui-chart__area,
+.ui-chart--scrubbable > .ui-chart__area {
     .ui-user-select(none);
     touch-action: pan-y;
 }
 
-.ui-chart--zoomable.ui-chart--horizontal > .ui-chart__area {
+.ui-chart--zoomable > .ui-chart__area {
+    cursor: grab;
+}
+
+.ui-chart--zoomable.ui-chart--horizontal > .ui-chart__area,
+.ui-chart--scrubbable.ui-chart--horizontal > .ui-chart__area {
     touch-action: pan-x;
 }
 
