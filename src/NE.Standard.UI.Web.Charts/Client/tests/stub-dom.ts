@@ -64,6 +64,9 @@ export class StubElement {
     }
 
     public setAttribute(name: string, value: string): void {
+        if (name === "class")
+            this.classList.set(value);
+
         this.attributes.set(name, value);
     }
 
@@ -72,6 +75,9 @@ export class StubElement {
     }
 
     public removeAttribute(name: string): void {
+        if (name === "class")
+            this.classList.set("");
+
         this.attributes.delete(name);
     }
 
@@ -157,6 +163,15 @@ export class StubElement {
     }
 
     public querySelectorAll(selector: string): StubElement[] {
+        if (selector.startsWith(":scope >")) {
+            let candidates: StubElement[] = [this];
+
+            for (const step of selector.replace(/^:scope\s*>\s*/, "").split(/\s*>\s*/))
+                candidates = candidates.flatMap(current => current.childList.filter(child => child.matches(step)));
+
+            return candidates;
+        }
+
         const found: StubElement[] = [];
 
         for (const child of this.childList) {

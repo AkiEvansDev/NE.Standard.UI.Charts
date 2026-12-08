@@ -77,6 +77,8 @@ type ChartEntry = {
     /** The box the chart was last drawn at, which the draw records, so a size that did not really change draws nothing. */
     width: number;
     height: number;
+    /** Whether data, window or model changed since the last draw at a valid `>= 2×2` box. */
+    needsDraw: boolean;
     /** The id the chart's clip goes by, kept across the draws and the chart's own re-reads. */
     clip: string | null;
     /** What stops following the chart's size; kept so a chart the page let go of is let go of here too. */
@@ -256,10 +258,13 @@ export class ChartEngine {
         if (entry === null)
             return;
 
+        this.watch(root, entry);
+        this.schedule(root);
+    }
+
+    private watch(root: HTMLElement, entry: ChartEntry): void {
         entry.release ??= this.observeSize(root, () => this.onResize(root));
         this.watched.add(root);
-
-        this.schedule(root);
     }
 
     /** The chart's entry, rebuilt when the server sends a new model; patched rows stay, since the attribute reflects the first frame. */
@@ -312,6 +317,7 @@ export class ChartEngine {
             frame: null,
             width: 0,
             height: 0,
+            needsDraw: true,
             clip: existing?.clip ?? null,
             release: existing?.release ?? null,
             front: existing?.front ?? null,
@@ -327,6 +333,11 @@ export class ChartEngine {
     private schedule(root: HTMLElement): void {
         if (this.disposed)
             return;
+
+        const entry = this.charts.get(root);
+
+        if (entry !== undefined)
+            entry.needsDraw = true;
 
         this.dirty.add(root);
 
@@ -371,6 +382,9 @@ export class ChartEngine {
         // The draw records the box it measured once the legend was in step, so the observer answering the legend's own change finds
         // nothing new to draw.
         entry.frame = drawChart(entry, this.formatting);
+
+        if (entry.width >= 2 && entry.height >= 2)
+            entry.needsDraw = false;
         // The canvas is new, and the pointer that stood on a series or a bar of the old one has not moved to say so again.
         markFront(entry);
 
@@ -403,7 +417,13 @@ export class ChartEngine {
 
         const box = measure(root);
 
-        if (box.width === entry.width && box.height === entry.height)
+        if (box.width < 2 || box.height < 2) {
+            entry.width = box.width;
+            entry.height = box.height;
+            return;
+        }
+
+        if (!entry.needsDraw && box.width === entry.width && box.height === entry.height)
             return;
 
         this.schedule(root);
@@ -477,7 +497,7 @@ export class ChartEngine {
     private onMutated(root: HTMLElement): void {
         const known = this.charts.get(root);
 
-        if (known !== undefined && known.modelText === (root.getAttribute(ChartAttributes.model) ?? "") && known.rowsText === (root.getAttribute(ChartAttributes.rows) ?? ""))
+        if (known !== undefined && known.release !== null && known.modelText === (root.getAttribute(ChartAttributes.model) ?? "") && known.rowsText === (root.getAttribute(ChartAttributes.rows) ?? ""))
             return;
 
         this.adopt(root);
@@ -503,6 +523,9 @@ export class ChartEngine {
         if (entry.model.followLatest && entry.view !== null && entry.anchored && change.action !== "Reset")
             entry.follow = true;
 
+        if (change.component.isConnected)
+            this.watch(change.component, entry);
+
         this.schedule(change.component);
     }
 
@@ -526,6 +549,10 @@ export class ChartEngine {
         entry.view = wire === null ? null : { from: wire.from, to: wire.to };
         entry.follow = false;
         entry.moved = false;
+
+        if (root.isConnected)
+            this.watch(root, entry);
+
         this.schedule(root);
         anchor(entry);
     }
@@ -550,8 +577,16 @@ export class ChartEngine {
         else
             target.removeAttribute(ChartAttributes.total);
 
-        if (root !== null && this.charts.has(root))
-            this.schedule(root);
+        if (root !== null) {
+            const entry = this.charts.get(root);
+
+            if (entry !== undefined) {
+                if (root.isConnected)
+                    this.watch(root, entry);
+
+                this.schedule(root);
+            }
+        }
     }
 
     /** A gauge's arc is the stylesheet's own work; its reading is written here, in the page's culture and the page's words. */
