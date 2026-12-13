@@ -9,8 +9,8 @@
 // What a share bar's parts leave of its total, on the bar and in the legend's mark: the track share a progress bar's track is.
 @chart-share-track: color-mix(in srgb, @ui-text-ink percentage(@ui-track-share), transparent);
 
-// The frame's firm lines: the axis lines and the rule one tooltip is read against.
-@chart-frame-ink: color-mix(in srgb, @ui-text-ink 30%, transparent);
+// The frame's firm lines: the baseline, radar rings and the rule one tooltip is read against.
+@chart-frame-ink: color-mix(in srgb, @ui-text-ink 14%, transparent);
 
 // A part of a whole — a bar, a sector, a share bar's segment — at rest a step under whole, which the pointer brings, and a press
 // further under it.
@@ -120,7 +120,7 @@
 }
 
 .ui-chart__grid-line {
-    stroke: color-mix(in srgb, @ui-text-ink 10%, transparent);
+    stroke: color-mix(in srgb, @ui-text-ink 6%, transparent);
     stroke-width: 1;
 }
 
@@ -365,14 +365,17 @@
         display: none;
     }
 
-// The legend: a row of buttons, each its series' colour, the ones put aside greyed rather than gone; the page's own ring marks the
-// one walked to.
+// The legend: a compact row of buttons, start-aligned on cartesian plots and centred under turns, muted at rest and full ink on hover/focus.
 .ui-chart__legend {
     display: flex;
     flex-wrap: wrap;
-    gap: @ui-space-1 @ui-space-3;
+    gap: @ui-space-1 0.625rem;
     justify-content: center;
-    padding: 0 @ui-space-1;
+    padding: 0;
+}
+
+:is(.ui-chart--line, .ui-chart--bar, .ui-chart--area, .ui-chart--scatter):not(.ui-chart--legend-start, .ui-chart--legend-end) > .ui-chart__legend {
+    justify-content: flex-start;
 }
 
 .ui-chart--legend-top > .ui-chart__legend {
@@ -425,13 +428,31 @@
         max-width: none;
         order: 0;
     }
+
+    &:is(.ui-chart--line, .ui-chart--bar, .ui-chart--area, .ui-chart--scatter) > .ui-chart__legend {
+        justify-content: flex-start;
+    }
 }
 
-// An entry is the framework's own small ghost button, at the caption's size, with a place for the mark beside the name.
+// An entry is a compact 20 px ghost button at the caption's size, muted at rest and stepping up to full ink on hover or focus.
 .ui-chart__legend-entry {
     gap: 0.375rem;
+    .ui-responsive-property(min-height, --ui-min-height, 1.25rem);
+    .ui-responsive-property(padding, --ui-padding, 0.125rem 0.375rem);
+    color: @ui-text-muted;
     font-size: var(--ui-text-caption-font-size);
+    line-height: var(--ui-text-caption-line-height);
 }
+
+    @media @{ui-can-hover} {
+        .ui-chart__legend-entry:hover:not(:disabled, [aria-disabled="true"]) {
+            color: @ui-text-ink;
+        }
+    }
+
+    .ui-chart__legend-entry:focus-visible {
+        color: @ui-text-ink;
+    }
 
     .ui-chart__legend-entry--off {
         opacity: 0.45;
@@ -439,26 +460,32 @@
 
 .ui-chart__legend-mark {
     flex: none;
-    width: 0.625rem;
-    height: 0.625rem;
+    width: 0.5rem;
+    height: 0.5rem;
     border-radius: 50%;
     background: var(--ui-chart-series-color, var(--ui-color-primary));
     transition: background-color @ui-motion-fast @ui-motion-ease;
+}
+
+:is(.ui-chart--bar, .ui-chart--area, .ui-chart--pie, .ui-chart--share) .ui-chart__legend-mark {
+    border-radius: 2px;
 }
 
 .ui-chart__legend-entry--off > .ui-chart__legend-mark {
     background: @ui-text-muted;
 }
 
-// A share bar's rest of its total in the legend: named as an entry is, at a small button's size and inset, but no button.
+// A share bar's rest of its total in the legend: named as an entry is, at the compact legend entry's height and inset, but no button.
 .ui-chart__legend-rest {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    min-height: @ui-button-height-sm;
-    padding: @ui-space-1 @ui-space-2;
+    min-height: 1.25rem;
+    padding: 0.125rem 0.375rem;
     border: 1px solid transparent;
+    color: @ui-text-muted;
     font-size: var(--ui-text-caption-font-size);
+    line-height: var(--ui-text-caption-line-height);
 
     > .ui-chart__legend-mark {
         background: @chart-share-track;

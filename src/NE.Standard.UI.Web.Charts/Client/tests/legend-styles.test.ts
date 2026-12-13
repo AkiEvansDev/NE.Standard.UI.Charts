@@ -16,3 +16,11 @@ test("a side legend's entries start at the column's edge rather than centring th
   justify-content: flex-start;
 }`));
 });
+
+test("cartesian legends start-align compact 20px muted entries with 8px circle or 2px square marks, and axis/grid strokes stay soft", () => {
+    assert.match(css, /:is\(\.ui-chart--line, \.ui-chart--bar, \.ui-chart--area, \.ui-chart--scatter\):not\(\.ui-chart--legend-start, \.ui-chart--legend-end\) > \.ui-chart__legend \{\s*justify-content: flex-start;/);
+    assert.match(css, /\.ui-chart__legend-mark \{[^}]*width: 0\.5rem;\s*height: 0\.5rem;\s*border-radius: 50%;/);
+    assert.match(css, /:is\(\.ui-chart--bar, \.ui-chart--area, \.ui-chart--pie, \.ui-chart--share\) \.ui-chart__legend-mark \{\s*border-radius: 2px;/);
+    assert.match(css, /\.ui-chart__axis-line \{\s*stroke: color-mix\(in srgb, var\(--ui-faint-base, var\(--ui-color-on-surface\)\) 14%, transparent\);/);
+    assert.match(css, /\.ui-chart__grid-line \{\s*stroke: color-mix\(in srgb, var\(--ui-faint-base, var\(--ui-color-on-surface\)\) 6%, transparent\);/);
+});

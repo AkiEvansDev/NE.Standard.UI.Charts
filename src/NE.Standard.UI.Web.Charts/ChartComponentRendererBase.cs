@@ -89,6 +89,12 @@ public abstract partial class ChartComponentRendererBase : WebComponentRendererB
     protected const string BandsClassName = "ui-chart__bands";
     protected const string CentreClassName = "ui-chart__centre";
     protected const string CentreHiddenClassName = "ui-chart__centre--hidden";
+    protected const string LineChartClassName = "ui-chart--line";
+    protected const string AreaChartClassName = "ui-chart--area";
+    protected const string BarChartClassName = "ui-chart--bar";
+    protected const string PieChartClassName = "ui-chart--pie";
+    protected const string ScatterChartClassName = "ui-chart--scatter";
+    protected const string RadarChartClassName = "ui-chart--radar";
     protected const string ShareClassName = "ui-chart--share";
     protected const string TitleClassName = "ui-chart__title";
     protected const string SegmentClassName = "ui-chart__segment";
@@ -219,6 +225,7 @@ public abstract partial class ChartComponentRendererBase : WebComponentRendererB
         _ = root.Attribute(WebAttributes.PageCulture);
 
         _ = root.Attribute(WebAttributes.CollectionSink, SinkKind);
+        _ = root.Class(KindClassName(spec.Kind));
         _ = root.Class(LegendClassPrefix + spec.Legend.ToString().ToLowerInvariant());
 
         if (spec.Bare)
@@ -259,7 +266,6 @@ public abstract partial class ChartComponentRendererBase : WebComponentRendererB
         // A whole shared out along one bar has no axes either: the parts and what they leave of the total are the whole drawing.
         if (spec.Kind == ShareKind)
         {
-            _ = root.Class(ShareClassName);
             RenderTotal(context, root);
             RenderShareBar(context, root, spec, data, formats);
             RenderWindowValue(context, root);
@@ -287,6 +293,18 @@ public abstract partial class ChartComponentRendererBase : WebComponentRendererB
         RenderWindowValue(context, root);
         RenderLegend(context, root, spec, data);
     }
+
+    private static string KindClassName(string kind)
+        => kind switch
+        {
+            LineKind => LineChartClassName,
+            AreaKind => AreaChartClassName,
+            BarKind => BarChartClassName,
+            PieKind => PieChartClassName,
+            ScatterKind => ScatterChartClassName,
+            RadarKind => RadarChartClassName,
+            _ => ShareClassName
+        };
 
     /// <summary>
     /// The chart's settings, read once; a pie, a share bar, a radar or a bare chart never zooms, and a radar has no x to share or

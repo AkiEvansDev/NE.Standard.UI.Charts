@@ -144,7 +144,7 @@ public abstract partial class ChartComponentRendererBase
             _ = line.Attribute("y2", ChartPath.Coord(y2));
         });
 
-    /// <summary>The two axis lines, their marks' labels and their captions.</summary>
+    /// <summary>The baseline, the marks' labels and their captions.</summary>
     private static void RenderAxes(IHtmlElementBuilder svg, ChartSpec spec, ChartPlot plot, ChartScale x, ChartScale y, IReadOnlyList<ChartLabel> xTicks, IReadOnlyList<ChartLabel> yTicks, WebRenderContext context)
     {
         _ = svg.Element("g", axes =>
@@ -152,7 +152,6 @@ public abstract partial class ChartComponentRendererBase
             _ = axes.Class(AxesClassName);
 
             RenderLine(axes, AxisLineClassName, plot.Left, plot.Bottom, plot.Right, plot.Bottom);
-            RenderLine(axes, AxisLineClassName, plot.Left, plot.Top, plot.Left, plot.Bottom);
 
             IReadOnlyList<ChartLabel> under = spec.IsHorizontal ? yTicks : xTicks;
             IReadOnlyList<ChartLabel> beside = spec.IsHorizontal ? xTicks : yTicks;

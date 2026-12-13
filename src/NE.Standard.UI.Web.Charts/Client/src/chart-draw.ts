@@ -899,7 +899,6 @@ function drawAxes(
     const group = append(canvas, "g", ChartClasses.axes);
 
     line(group, ChartClasses.axisLine, plot.left, plotBottom(plot), plotRight(plot), plotBottom(plot));
-    line(group, ChartClasses.axisLine, plot.left, plot.top, plot.left, plotBottom(plot));
 
     const under = isHorizontal(model) ? yLabels : xLabels;
     const beside = isHorizontal(model) ? xLabels : yLabels;
