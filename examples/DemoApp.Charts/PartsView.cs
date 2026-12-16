@@ -48,6 +48,29 @@ internal sealed class PartsView : ChartsDemoView, IUIViewDefinition
                         .SetMinHeight(UILayoutLength.Absolute(300))
                     )
             ),
+            Example("Solid pie chart with slice click readout",
+                "Omitting SetDonut renders a solid pie disc; OnPointClick dispatches the clicked slice key to the server so detail cards or status lines update in place.",
+                new StackPanelComponent()
+                    .SetOrientation(UIOrientation.Vertical)
+                    .SetSpacing(12)
+                    .AddChild(new PieChartComponent("plans-solid")
+                        .SetItems(Catalogue.Plans())
+                        .SetX<PlanShare>(static p => p.Name)
+                        .SetXAxis(UIChartAxis.Category(translate: true))
+                        .SetYAxis(UIChartAxis.Linear(format: "N1"))
+                        .AddSeries<PlanShare>("revenue", "charts.revenue", static p => p.Revenue)
+                        .OnPointClick(nameof(PlansController.SliceClicked))
+                        .SetLegend(UIChartLegendPlacement.End)
+                        .SetShowLegendValues(true)
+                        .SetMinHeight(UILayoutLength.Absolute(280))
+                    )
+                    .AddChild(new TextComponent()
+                        .BindTitle<PlansController>(static c => c.SliceStatus)
+                        .SetTitleWrap(true)
+                        .SetTitleType(UITextAppearance.Caption)
+                        .SetTitleColor(UIThemeColor.FromStyle(UIColorStyle.Muted))
+                    )
+            ),
             Example("Share bar with bound capacity",
                 "Lays segments along a single bar against an optional bound total, exposing remaining capacity as a labelled track entry and showing values and percentages in the legend.",
                 new StackPanelComponent()

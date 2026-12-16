@@ -33,4 +33,16 @@ internal sealed partial class PlansController : UIControllerBase
     [UICommand]
     public void ShowLargeDrive()
         => DriveSize = 1024;
+
+    [RecursiveMember]
+    public partial UIPhrase? SliceStatus { get; set; } = new("charts.status.slice-hint");
+
+    [UICommand]
+    public void SliceClicked(string point)
+    {
+        PlanShare? found = Catalogue.Plans().Find(plan => string.Equals(plan.Id, point, System.StringComparison.Ordinal));
+        SliceStatus = found is null
+            ? new UIPhrase("charts.status.slice-hint")
+            : UIPhrase.Of("charts.status.slice", ("plan", new UIPhrase(found.Name)), ("revenue", found.Revenue.ToString("N1", System.Globalization.CultureInfo.InvariantCulture)));
+    }
 }

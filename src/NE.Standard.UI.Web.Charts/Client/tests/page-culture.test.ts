@@ -2,6 +2,7 @@
 // every package's listener), so the redraw the switch asks for writes ticks, tooltips and a reading in the new language.
 
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -14,8 +15,9 @@ installStubDom();
 const { applyGaugeValue } = await import("../src/chart-gauge.ts");
 const { ChartClasses } = await import("../src/chart-names.ts");
 
-const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../..");
-const frameworkRendering = resolve(repository, "src/Platforms/Web/NE.Standard.UI.Web/Client/src/rendering");
+const here = dirname(fileURLToPath(import.meta.url));
+const monorepoClient = resolve(here, "../../../../../../src/Platforms/Web/NE.Standard.UI.Web/Client/src");
+const frameworkRendering = resolve(existsSync(monorepoClient) ? monorepoClient : resolve(here, "../../../../tests/framework-client"), "rendering");
 const { applyPageCultures } = await import(pathToFileURL(resolve(frameworkRendering, "page-culture.ts")).href) as {
     readonly applyPageCultures: (root: ParentNode, number: Partial<NumberCulturePack> | null, temporal: (TemporalCulturePack & { readonly date: string; readonly shortTime: string; readonly longTime: string }) | null) => void;
 };

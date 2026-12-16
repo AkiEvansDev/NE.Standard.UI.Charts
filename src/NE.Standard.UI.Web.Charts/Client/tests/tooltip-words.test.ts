@@ -2,6 +2,7 @@
 // as inline markup, so the words are formatted for markup, a caption holding `*`, `_` or a backtick escaped, and hover and tap agree.
 
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,8 +13,9 @@ installStubDom();
 
 const { pointWords, readingWords } = await import("../src/chart-draw.ts");
 
-const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../..");
-const client = resolve(repository, "src/Platforms/Web/NE.Standard.UI.Web/Client/src");
+const here = dirname(fileURLToPath(import.meta.url));
+const monorepoClient = resolve(here, "../../../../../../src/Platforms/Web/NE.Standard.UI.Web/Client/src");
+const client = existsSync(monorepoClient) ? monorepoClient : resolve(here, "../../../../tests/framework-client");
 const { escapeInlineMarkup, inlineMarkupToPlainText } = await import(pathToFileURL(resolve(client, "rendering/inline-markup.ts")).href) as {
     readonly escapeInlineMarkup: (text: string) => string;
     readonly inlineMarkupToPlainText: (text: string) => string;

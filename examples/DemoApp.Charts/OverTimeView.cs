@@ -102,6 +102,29 @@ internal sealed class OverTimeView : ChartsDemoView, IUIViewDefinition
                     .SetStacked(true)
                     .SetMinHeight(UILayoutLength.Absolute(280))
             ),
+            Example("Unstacked area and logarithmic axis",
+                "Unstacked area charts layer translucent series from the same zero baseline for direct magnitude comparison, while UIChartAxis.Logarithmic keeps sub-2 ms medians and 1,480 ms tail spikes legible on a single plot.",
+                UILayout.Columns(24,
+                    new AreaChartComponent("revenue-overlapping")
+                        .SetItems(Catalogue.Quarters())
+                        .SetX<Quarter>(static q => q.Name)
+                        .SetXAxis(UIChartAxis.Category("charts.quarter"))
+                        .SetYAxis(UIChartAxis.Linear("charts.revenue", format: "N0"))
+                        .AddSeries<Quarter>("eu-west", "charts.eu-west", static q => q.EuropeWest)
+                        .AddSeries<Quarter>("us-east", "charts.us-east", static q => q.UsEast)
+                        .SetStacked(false)
+                        .SetMinHeight(UILayoutLength.Absolute(260)),
+                    new LineChartComponent("latency-log")
+                        .SetItems(Catalogue.Latencies())
+                        .SetX<LatencyBucket>(static l => l.Endpoint)
+                        .SetXAxis(UIChartAxis.Category("charts.endpoint"))
+                        .SetYAxis(UIChartAxis.Logarithmic("charts.latency-ms", format: "N1"))
+                        .AddSeries<LatencyBucket>("p50", "charts.p50", static l => l.P50)
+                        .AddSeries<LatencyBucket>("p95", "charts.p95", static l => l.P95)
+                        .AddSeries<LatencyBucket>("p99", "charts.p99", static l => l.P99)
+                        .SetMinHeight(UILayoutLength.Absolute(260))
+                )
+            ),
             Example("Empty state",
                 "An empty bound collection renders the chart frame and localized empty-data message instead of a blank plot.",
                 new LineChartComponent("empty")

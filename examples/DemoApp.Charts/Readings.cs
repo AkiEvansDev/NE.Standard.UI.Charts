@@ -57,6 +57,19 @@ internal sealed class Quarter : IBindableItem
     public required double UsEast { get; init; }
 }
 
+internal sealed class LatencyBucket : IBindableItem
+{
+    public required string Id { get; init; }
+
+    public required string Endpoint { get; init; }
+
+    public required double P50 { get; init; }
+
+    public required double P95 { get; init; }
+
+    public required double P99 { get; init; }
+}
+
 /// <summary>
 /// One plan's share of a month's revenue: a row of a pie, named by a key the axis translates.
 /// </summary>
@@ -234,6 +247,15 @@ internal static class Catalogue
             new RegionScore { Id = "cost", Measure = "charts.measure.cost", EuWest = 72, UsEast = 66, ApSouth = 85 },
             new RegionScore { Id = "support", Measure = "charts.measure.support", EuWest = 88, UsEast = 80, ApSouth = 70 },
             new RegionScore { Id = "growth", Measure = "charts.measure.growth", EuWest = 40, UsEast = 64, ApSouth = 94 }
+        ];
+
+    public static List<LatencyBucket> Latencies()
+        =>
+        [
+            new LatencyBucket { Id = "health", Endpoint = "/healthz", P50 = 1.4, P95 = 6.2, P99 = 24.0 },
+            new LatencyBucket { Id = "auth", Endpoint = "/v1/token", P50 = 4.8, P95 = 28.0, P99 = 142.0 },
+            new LatencyBucket { Id = "orders", Endpoint = "/v1/orders", P50 = 12.0, P95 = 86.0, P99 = 460.0 },
+            new LatencyBucket { Id = "reports", Endpoint = "/v1/export", P50 = 38.0, P95 = 320.0, P99 = 1_480.0 }
         ];
 
     private static double CpuAt(int index)
