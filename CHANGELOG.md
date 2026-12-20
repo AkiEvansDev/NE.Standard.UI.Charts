@@ -2,6 +2,8 @@
 
 Each section below becomes the GitHub release body for that tag (`v<version>` in `NE.Standard.UI.Charts`) and is removed from this file after the release is cut.
 
-## 2.22.1
+## 2.22.2
 
-- Built on the framework's 2.22.1 release.
+### Changed
+
+- Updated npm client toolchain and built on the framework's 2.22.2 release.
