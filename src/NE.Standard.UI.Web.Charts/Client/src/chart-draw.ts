@@ -16,11 +16,12 @@ import {
     drawPointMark,
     drawRadar,
     drawShare,
+    ensureLabelWidths,
     formatValue,
     line,
-    measurer,
     partEntries,
     pointWords,
+    readLabelFont,
     readRadarFrame,
     readTotal,
     restEntry,
@@ -28,9 +29,9 @@ import {
     text,
     tooltipText
 } from "./chart-draw-radial.ts";
-import type { ChartFormats, ChartFormatting, ChartState } from "./chart-draw-radial.ts";
-import { fitTurn, placeSideLegend, syncLegend } from "./chart-legend.ts";
-import type { LegendEntry } from "./chart-legend.ts";
+import type { ChartFormats, ChartFormatting, ChartLabelFont, ChartState } from "./chart-draw-radial.ts";
+import { readSideLegendUnder, readTurnAreaFit, syncLegend, writeSideLegendUnder, writeTurnAreaFit } from "./chart-legend.ts";
+import type { LegendEntry, LegendRest, TurnAreaFit } from "./chart-legend.ts";
 import { categoryNames, isHorizontal } from "./chart-model.ts";
 import type { ChartAxis, ChartModel } from "./chart-model.ts";
 import { ChartAttributes, ChartClasses, ChartKinds, ChartVariables, ChartWords, ClientNames, DrawnClipPrefix } from "./chart-names.ts";
@@ -79,8 +80,184 @@ type ChartTickLabel = {
     readonly width: number;
 };
 
+/** Raw tick value and formatted text before width measurement. */
+type FormattedTick = {
+    readonly value: number;
+    readonly text: string;
+};
+
+type PreparedChartDraw<TState extends ChartState> = {
+    readonly state: TState;
+    readonly canvas: SVGSVGElement;
+    readonly area: HTMLElement | null;
+    readonly model: ChartModel;
+    readonly data: ChartData;
+    readonly visible: ChartSeriesData[];
+    readonly whole: Scale;
+    readonly newest: number | null;
+    readonly x: Scale;
+    readonly y: Scale;
+    readonly numbers: NumberCulturePack;
+    readonly dates: TemporalCulturePack;
+    readonly formats: ChartFormats;
+    readonly colors: number;
+    readonly total: number | null;
+    readonly entries: readonly LegendEntry[];
+    xTicks: readonly FormattedTick[];
+    yTicks: readonly FormattedTick[];
+    sideUnder: boolean | null;
+    labelFont: ChartLabelFont | null;
+    radar: ReturnType<typeof readRadarFrame> | null;
+    turnFit: TurnAreaFit | null;
+    width: number;
+    height: number;
+    widths: ReadonlyMap<string, number> | null;
+};
+
 /** Draws the chart over its own canvas; a chart the page has not laid out yet keeps the frame the server drew. */
 export function drawChart(state: ChartState, formatting: ChartFormatting): ChartFrame | null {
+    let result: ChartFrame | null = null;
+
+    drawChartBatch([state], formatting, (_item, frame) => {
+        result = frame;
+    });
+
+    return result;
+}
+
+/**
+ * Draws a batch of dirty charts in two phases — all legend/layout reads across the batch before any SVG DOM replacement — so resizing
+ * or updating multiple charts on one page never interleaves forced style/layout passes across siblings.
+ */
+export function drawChartBatch<TState extends ChartState>(
+    states: readonly TState[],
+    formatting: ChartFormatting,
+    onDrawn: (state: TState, frame: ChartFrame | null) => void,
+    onError?: (state: TState, error: unknown) => void
+): void {
+    const prepared: PreparedChartDraw<TState>[] = [];
+
+    for (const state of states) {
+        try {
+            const item = prepareChartModel(state, formatting);
+
+            if (item === null)
+                onDrawn(state, null);
+            else
+                prepared.push(item);
+        }
+        catch (error) {
+            if (onError === undefined)
+                throw error;
+
+            onError(state, error);
+        }
+    }
+
+    if (prepared.length === 0)
+        return;
+
+    const active: PreparedChartDraw<TState>[] = [];
+    const runStep = (items: readonly PreparedChartDraw<TState>[], stepFn: (item: PreparedChartDraw<TState>) => void): PreparedChartDraw<TState>[] => {
+        const survived: PreparedChartDraw<TState>[] = [];
+
+        for (const item of items) {
+            try {
+                stepFn(item);
+                survived.push(item);
+            }
+            catch (error) {
+                if (onError === undefined)
+                    throw error;
+
+                onError(item.state, error);
+            }
+        }
+
+        return survived;
+    };
+
+    // Phase 1a: read side-legend overflow and computed label fonts across all charts before toggling any classes.
+    let surviving = runStep(prepared, item => {
+        item.sideUnder = readSideLegendUnder(item.state.root, item.model.legend);
+        item.labelFont = measuresAxisOrSpokeLabels(item.model) ? readLabelFont(item.state.root, item.canvas) : null;
+    });
+
+    surviving = runStep(surviving, item => {
+        writeSideLegendUnder(item.state.root, item.sideUnder);
+    });
+
+    // Phase 1b: measure radar spoke widths and read turn-beside area heights before writing any area inline widths.
+    surviving = runStep(surviving, item => {
+        item.radar = item.model.kind === ChartKinds.radar
+            ? readRadarFrame(item.canvas, item.model, item.data, item.formats, item.numbers, item.dates, formatting, item.state, item.labelFont)
+            : null;
+        item.turnFit = item.area === null || item.sideUnder === null
+            ? null
+            : readTurnAreaFit(item.state.root, item.area, item.model.legend, item.model.kind === ChartKinds.pie ? 0 : item.radar === null ? null : 2 * (item.radar.across - item.radar.down));
+    });
+
+    surviving = runStep(surviving, item => {
+        if (item.area !== null && item.turnFit !== null)
+            writeTurnAreaFit(item.state.root, item.area, item.turnFit);
+    });
+
+    // Phase 1c: read every chart's canvas bounding box and resolve cached/offscreen tick label widths in one clean layout state.
+    surviving = runStep(surviving, item => {
+        const box = item.canvas.getBoundingClientRect();
+        const width = Math.round(box.width);
+        const height = Math.round(box.height);
+
+        item.width = width;
+        item.height = height;
+        item.state.width = width;
+        item.state.height = height;
+
+        if (width >= 2 && height >= 2 && measuresCartesianTicks(item.model)) {
+            const hasRows = item.state.rows.length > 0;
+            const xTicks = formatTicks(item.model.x, item.formats.x, item.x, item.data.categories, item.numbers, item.dates, formatting, hasRows);
+            const yTicks = formatTicks(item.model.y, item.formats.y, item.y, item.data.categories, item.numbers, item.dates, formatting, hasRows);
+            const allTexts = new Array<string>(xTicks.length + yTicks.length);
+
+            for (let i = 0; i < xTicks.length; i++)
+                allTexts[i] = xTicks[i].text;
+
+            for (let i = 0; i < yTicks.length; i++)
+                allTexts[xTicks.length + i] = yTicks[i].text;
+
+            item.xTicks = xTicks;
+            item.yTicks = yTicks;
+            item.widths = ensureLabelWidths(item.canvas, item.state, item.labelFont, allTexts);
+        }
+
+        active.push(item);
+    });
+
+    // Phase 2: build off-DOM SVG trees and commit all DOM writes without touching layout getters again.
+    for (const item of active) {
+        try {
+            const frame = commitChartDraw(item, formatting);
+
+            onDrawn(item.state, frame);
+        }
+        catch (error) {
+            if (onError === undefined)
+                throw error;
+
+            onError(item.state, error);
+        }
+    }
+}
+
+function measuresCartesianTicks(model: ChartModel): boolean {
+    return !model.bare && model.kind !== ChartKinds.pie && model.kind !== ChartKinds.share && model.kind !== ChartKinds.radar;
+}
+
+function measuresAxisOrSpokeLabels(model: ChartModel): boolean {
+    return model.kind === ChartKinds.radar || measuresCartesianTicks(model);
+}
+
+function prepareChartModel<TState extends ChartState>(state: TState, formatting: ChartFormatting): PreparedChartDraw<TState> | null {
     const canvas = state.root.querySelector<SVGSVGElement>(`.${ChartClasses.canvas}`);
 
     if (canvas === null)
@@ -134,43 +311,60 @@ export function drawChart(state: ChartState, formatting: ChartFormatting): Chart
     const entries = parts
         ? partEntries(model, data, state.hidden, total, formats, numbers, dates, formatting, colors)
         : listed.map(entry => ({ key: entry.series.key, caption: entry.series.caption, color: colorOf(entry, colors, formatting.colors) }));
-    const rest = model.kind === ChartKinds.share ? restEntry(model, data, state.hidden, total, formats, numbers, dates, formatting) : null;
+    const rest: LegendRest | null = model.kind === ChartKinds.share ? restEntry(model, data, state.hidden, total, formats, numbers, dates, formatting) : null;
 
     // The legend first: its entries move the plot's box, and a box measured before them would stretch the old frame into the new.
     if (model.legend !== "None")
         syncLegend(state.root, entries, rest, state.hidden, formatting.names, formatting.focusReturn, model.legendValues, model.legendColumns ?? null);
 
-    // Beside the plot or under it, before the plot's box is measured: where the legend stands is what the plot is left.
-    placeSideLegend(state.root, model.legend);
+    return {
+        state,
+        canvas,
+        area: canvas.parentElement,
+        model,
+        data,
+        visible,
+        whole,
+        newest,
+        x,
+        y,
+        numbers,
+        dates,
+        formats,
+        colors,
+        total,
+        entries,
+        xTicks: [],
+        yTicks: [],
+        sideUnder: null,
+        labelFont: null,
+        radar: null,
+        turnFit: null,
+        width: 0,
+        height: 0,
+        widths: null
+    };
+}
 
-    // A radar's spoke names are measured before the box: they are what its turn leaves room for beside the rim, and the box a turn
-    // beside its legend stands on is as wide as the turn needs.
-    const radar = model.kind === ChartKinds.radar ? readRadarFrame(canvas, model, data, formats, numbers, dates, formatting) : null;
-    const area = canvas.parentElement;
-
-    if (area !== null)
-        fitTurn(state.root, area, model.legend, model.kind === ChartKinds.pie ? 0 : radar === null ? null : 2 * (radar.across - radar.down));
+function commitChartDraw<TState extends ChartState>(item: PreparedChartDraw<TState>, formatting: ChartFormatting): ChartFrame | null {
+    const { state, canvas, model, data, visible, whole, newest, x, y, numbers, dates, formats, colors, total, entries, radar, width, height } = item;
 
     labelCanvas(canvas, entries, formatting);
-
-    const box = canvas.getBoundingClientRect();
-    const width = Math.round(box.width);
-    const height = Math.round(box.height);
-
-    state.width = width;
-    state.height = height;
 
     if (width < 2 || height < 2)
         return null;
 
-    canvas.setAttribute("viewBox", `0 0 ${coord(width)} ${coord(height)}`);
+    const viewBox = `0 0 ${coord(width)} ${coord(height)}`;
+
+    if (canvas.getAttribute("viewBox") !== viewBox)
+        canvas.setAttribute("viewBox", viewBox);
 
     // Drawn off the page and put in place in one step, or every appended element would be a mutation for every observer.
     const drawing = document.createElementNS(SvgNamespace, "svg");
 
     // A turn shared out has no axes to lay out, and no labels to measure: the sectors are the whole drawing.
     if (model.kind === ChartKinds.pie) {
-        state.root.classList.remove(ClientNames.scrubbable);
+        setScrubbable(state.root, false);
         drawPie(drawing, state, data, width, height, formats, numbers, dates, formatting, colors);
         canvas.replaceChildren(...drawing.childNodes);
 
@@ -179,7 +373,7 @@ export function drawChart(state: ChartState, formatting: ChartFormatting): Chart
 
     // Nor has a whole shared out along one bar: the parts and what they leave of the total are the whole drawing.
     if (model.kind === ChartKinds.share) {
-        state.root.classList.remove(ClientNames.scrubbable);
+        setScrubbable(state.root, false);
         drawShare(drawing, state, data, width, height, total, formats, numbers, dates, formatting, colors);
         canvas.replaceChildren(...drawing.childNodes);
 
@@ -188,7 +382,7 @@ export function drawChart(state: ChartState, formatting: ChartFormatting): Chart
 
     // Spokes round a centre rather than two axes along a box: the rings stand for the y axis, and nothing zooms or shares a tooltip.
     if (radar !== null) {
-        state.root.classList.remove(ClientNames.scrubbable);
+        setScrubbable(state.root, false);
         drawRadar(drawing, radar, state, data, visible, y, width, height, formats, numbers, dates, formatting, colors);
         canvas.replaceChildren(...drawing.childNodes);
 
@@ -199,25 +393,20 @@ export function drawChart(state: ChartState, formatting: ChartFormatting): Chart
     if (model.bare) {
         const bare = { left: 2, top: 2, width: width - 4, height: height - 4 };
 
-        state.root.classList.remove(ClientNames.scrubbable);
+        setScrubbable(state.root, false);
         drawSeries(drawing, state, visible, bare, x, y, data.categories, formats, numbers, dates, formatting, colors);
         canvas.replaceChildren(...drawing.childNodes);
 
         return { plot: bare, x, whole: { from: whole.min, to: whole.max }, newest, columns: [], canvas, rule: null };
     }
 
-    // Measured before the canvas is cleared: a detached text has no length, and the plot's left edge is the widest label's own width.
-    const measure = measurer(canvas);
-    const hasRows = state.rows.length > 0;
-    const xLabels = labelsOf(model.x, formats.x, x, data.categories, numbers, dates, formatting, measure.width, hasRows);
-    const yLabels = labelsOf(model.y, formats.y, y, data.categories, numbers, dates, formatting, measure.width, hasRows);
+    const widths = item.widths;
+    const xLabels = measuredLabels(item.xTicks, widths);
+    const yLabels = measuredLabels(item.yTicks, widths);
     // The labels beside the plot are what its left edge has to make room for: the values, or the bands where the chart lies on
     // its side.
     const beside = isHorizontal(model) ? xLabels : yLabels;
     const widest = beside.reduce((longest, label) => Math.max(longest, label.width), 0);
-
-    measure.release();
-
     const plot = resolvePlot(model, width, height, widest);
 
     drawGrid(drawing, model, plot, x, y, xLabels, yLabels);
@@ -233,18 +422,64 @@ export function drawChart(state: ChartState, formatting: ChartFormatting): Chart
 
     const rule = columns.length > 0 ? drawRule(drawing, plot, isHorizontal(model)) : null;
 
-    state.root.classList.toggle(ClientNames.scrubbable, rule !== null);
+    setScrubbable(state.root, rule !== null);
     canvas.replaceChildren(...drawing.childNodes);
 
     return { plot, x, whole: { from: whole.min, to: whole.max }, newest, columns, canvas, rule };
 }
 
+function setScrubbable(root: HTMLElement, scrubbable: boolean): void {
+    if (root.classList.contains(ClientNames.scrubbable) !== scrubbable)
+        root.classList.toggle(ClientNames.scrubbable, scrubbable);
+}
+
 /** What the canvas is announced as, as the server wrote it: the entries the legend names, or the chart's own word where there are none. */
 function labelCanvas(canvas: SVGSVGElement, entries: readonly LegendEntry[], formatting: ChartFormatting): void {
+    if (canvas.closest(`[${ChartAttributes.named}]`) !== null && (canvas.getAttribute("aria-label") ?? "").trim().length > 0)
+        return;
+
     const label = entries.length > 0 ? wordList(entries.map(entry => entry.caption), formatting.strings) : formatting.strings.text(ChartWords.chart);
 
     if (canvas.getAttribute("aria-label") !== label)
         canvas.setAttribute("aria-label", label);
+}
+
+/** Restores the chart canvas's series or fallback `aria-label` when an authored `AccessibleName` is cleared or initially blank. */
+export function syncCanvasFallbackLabel(state: ChartState, canvas: SVGSVGElement, formatting: ChartFormatting): void {
+    const model = state.model;
+    const built = buildData(state.rows, model, formatting.temporal.parse, formatting.numbers.parseInvariant);
+    const data: ChartData = {
+        ...built,
+        series: model.translateSeriesNames
+            ? built.series.map((entry, index) => (index < model.series.length ? entry : { ...entry, series: { ...entry.series, caption: formatting.strings.resolveText(entry.series.key) } }))
+            : built.series,
+        categories: categoryNames(model.x, built.categories, label => formatting.strings.resolveText(label))
+    };
+    const visible = data.series.filter(series => !state.hidden.has(series.series.key));
+
+    if (model.stacked)
+        stackSeries(visible);
+
+    const whole = resolveRange(model.x, data.xMin, data.xMax, data.categories.length);
+    const window = state.view === null ? null : clampWindow(state.view, whole.min, whole.max);
+    const extent = windowExtent(visible.map(series => series.drawn), window);
+    const x = window === null ? whole : { ...whole, min: window.from, max: window.to };
+    const y = resolveRange(model.y, extent.min, extent.max, 0, model.kind === ChartKinds.area || model.kind === ChartKinds.bar || model.kind === ChartKinds.radar);
+    const numbers = formatting.numbers.readCulture(state.root);
+    const dates = formatting.temporal.readCulture(state.root);
+    const formats: ChartFormats = {
+        x: model.x.format ?? defaultFormat(model.x.kind, step(model.x.kind, x.min, x.max, model.x.ticks)),
+        y: model.y.format ?? defaultFormat(model.y.kind, step(model.y.kind, y.min, y.max, model.y.ticks))
+    };
+    const colors = formatting.colors.count(state.root);
+    const parts = model.kind === ChartKinds.pie || model.kind === ChartKinds.share;
+    const total = model.kind === ChartKinds.share ? readTotal(state.root) : null;
+    const listed = model.hideEmptySeries ? data.series.filter(entry => entry.points.some(point => point.y !== null)) : data.series;
+    const entries = parts
+        ? partEntries(model, data, state.hidden, total, formats, numbers, dates, formatting, colors)
+        : listed.map(entry => ({ key: entry.series.key, caption: entry.series.caption, color: colorOf(entry, colors, formatting.colors) }));
+
+    labelCanvas(canvas, entries, formatting);
 }
 
 /** Captions as one list, each joined on by the package's word (`ui.chart.list`), so a language writes its own separator. */
@@ -257,8 +492,8 @@ export function wordList(captions: readonly string[], strings: ClientStrings): s
     return list;
 }
 
-/** The marks of one axis, each already written in the page's culture and measured in its type. */
-function labelsOf(
+/** Formats the marks of one axis in the page's culture ahead of batched width measurement. */
+function formatTicks(
     axis: ChartAxis,
     format: string | null,
     scale: Scale,
@@ -266,18 +501,24 @@ function labelsOf(
     numbers: NumberCulturePack,
     dates: TemporalCulturePack,
     formatting: ChartFormatting,
-    width: (label: string) => number,
     hasRows: boolean
-): ChartTickLabel[] {
+): FormattedTick[] {
     // With no rows, an axis the author left open has no range worth marking — a clock would print a moment nobody asked about.
     if (!hasRows && axis.min === null && axis.max === null)
         return [];
 
-    return ticks(axis.kind, scale, axis.ticks).map(value => {
-        const label = formatValue(axis, format, value, categories, numbers, dates, formatting);
+    return ticks(axis.kind, scale, axis.ticks).map(value => ({
+        value,
+        text: formatValue(axis, format, value, categories, numbers, dates, formatting)
+    }));
+}
 
-        return { value, text: label, width: width(label) };
-    });
+function measuredLabels(formatted: readonly FormattedTick[], widths: ReadonlyMap<string, number> | null): ChartTickLabel[] {
+    return formatted.map(tick => ({
+        value: tick.value,
+        text: tick.text,
+        width: widths?.get(tick.text) ?? 0
+    }));
 }
 
 /** The plot's box: the widest label's own width on the left, a line of labels under the bottom, and a line for each caption. */

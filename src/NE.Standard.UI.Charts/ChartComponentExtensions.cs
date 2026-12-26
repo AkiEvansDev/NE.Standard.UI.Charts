@@ -10,16 +10,18 @@ namespace NE.Standard.UI.Charts;
 /// </summary>
 public static class ChartComponentExtensions
 {
+    private static readonly KeyValuePair<string, UIActionArgument>[] PointClickOffered =
+    [
+        ChartArguments.Point("point"),
+        ChartArguments.Series("series")
+    ];
+
     /// <summary>
     /// Runs <paramref name="command"/> when a point is clicked, with its key as <c>point</c> and its series' as <c>series</c>.
     /// </summary>
     public static T OnPointClick<T>(this T chart, string command)
         where T : ChartComponentBase<T>, IUIComponentDefinition
-    {
-        ArgumentNullException.ThrowIfNull(chart);
-
-        return chart.On(ChartEvents.PointClick, command, UIAction.Offered(ChartArguments.Point("point")), UIAction.Offered(ChartArguments.Series("series")));
-    }
+        => chart.OnPointClick(command, []);
 
     /// <inheritdoc cref="OnPointClick{T}(T, string)"/>
     public static T OnPointClick<T>(this T chart, string command, params KeyValuePair<string, UIActionArgument>[] arguments)
@@ -27,20 +29,16 @@ public static class ChartComponentExtensions
     {
         ArgumentNullException.ThrowIfNull(chart);
 
-        return chart.On(ChartEvents.PointClick, command, arguments);
+        return chart.On(ChartEvents.PointClick, command, UIAction.WithOffered(arguments, PointClickOffered));
     }
 
     /// <summary>
-    /// Runs <paramref name="command"/> when a point is clicked, with literal argument values in place of the point's and its series'
-    /// keys: for a command that needs no point, one page opened whichever is clicked.
+    /// Runs <paramref name="command"/> when a point is clicked, appending literal argument values after the offered <c>point</c> and
+    /// <c>series</c> keys.
     /// </summary>
     public static T OnPointClickLiteral<T>(this T chart, string command, params KeyValuePair<string, object?>[] arguments)
         where T : ChartComponentBase<T>, IUIComponentDefinition
-    {
-        ArgumentNullException.ThrowIfNull(chart);
-
-        return chart.OnLiteral(ChartEvents.PointClick, command, arguments);
-    }
+        => chart.OnPointClick(command, UIActionArgument.Literals(arguments));
 
     /// <summary>
     /// Runs <paramref name="command"/> when the viewer moves the window, after the bound <c>VisibleRange</c> reached the server.

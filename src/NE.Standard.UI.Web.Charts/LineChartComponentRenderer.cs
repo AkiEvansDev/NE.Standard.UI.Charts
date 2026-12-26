@@ -16,5 +16,5 @@ public class LineChartComponentRenderer : ChartComponentRendererBase
         => new(
             ReadRenderValue(context, LineChartComponent.SteppedProperty, false),
             ReadRenderValue(context, LineChartComponent.SmoothProperty, false),
-            ReadRenderValue(context, LineChartComponent.ShowMarkersProperty, true));
+            ReadRenderValue(context, IMarkerChartComponent.ShowMarkersProperty, true));
 }

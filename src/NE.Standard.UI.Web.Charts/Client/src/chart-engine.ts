@@ -2,7 +2,7 @@
 // zoom, pan, hover, tooltip and legend interactions.
 
 import type { CollectionChange, ComponentStates, ObserveSize, PluginEngineContext } from "ne-standard-ui";
-import { drawChart } from "./chart-draw.ts";
+import { drawChartBatch, syncCanvasFallbackLabel } from "./chart-draw.ts";
 import type { ChartFormatting } from "./chart-draw.ts";
 import { applyGaugeValue, rewriteGauges } from "./chart-gauge.ts";
 import { ChartGestures, anchor } from "./chart-gestures.ts";
@@ -86,8 +86,15 @@ export class ChartEngine {
             this.adopt(chart);
 
         // The charts a navigation brings, and a chart the server rendered again: its model and its rows are attributes of the root;
-        // a chart that left the page lets go of its size watch even while it measured 0×0.
-        this.observer = context.observeComponents(root, RootSelector, { childList: true, attributeFilter: [ChartAttributes.model, ChartAttributes.rows], removed: () => this.prune() }, charts => {
+        // internal SVG and legend childList edits inside a chart root are ignored so redraws never self-trigger.
+        this.observer = context.observeComponents(root, RootSelector, {
+            childList: true,
+            addedOnly: true,
+            attributeFilter: [ChartAttributes.model, ChartAttributes.rows],
+            ownAttributes: true,
+            ignoreInside: true,
+            removed: () => this.prune()
+        }, charts => {
             for (const chart of charts)
                 this.onMutated(chart);
         }) ?? null;
@@ -98,6 +105,17 @@ export class ChartEngine {
 
         if (typeof stopStrings === "function")
             this.cleanups.push(stopStrings);
+
+        // A downloadable webfont finishing after the first frame keeps the same CSS `font-family` string while changing glyph widths.
+        const ownerDoc = "fonts" in root ? root : root.ownerDocument ?? (typeof document !== "undefined" ? document : null);
+        const fonts = (ownerDoc as { fonts?: EventTarget } | null)?.fonts;
+
+        if (fonts !== null && fonts !== undefined && typeof fonts.addEventListener === "function") {
+            const onFontsLoaded = (): void => this.fontsChanged();
+
+            fonts.addEventListener("loadingdone", onFontsLoaded);
+            this.cleanups.push(() => fonts.removeEventListener?.("loadingdone", onFontsLoaded));
+        }
 
         const listen = (type: string, listener: EventListener, options: boolean | AddEventListenerOptions = true): void => {
             root.addEventListener(type, listener, options);
@@ -142,6 +160,25 @@ export class ChartEngine {
         }
 
         rewriteGauges(root, this.formatting);
+    }
+
+    private fontsChanged(): void {
+        for (const chart of this.watched) {
+            if (!chart.isConnected)
+                continue;
+
+            const entry = this.charts.get(chart);
+
+            if (entry === undefined)
+                continue;
+
+            const hasSideLegend = entry.model.legend === "Start" || entry.model.legend === "End";
+
+            if (entry.labelWidths.size > 0 || hasSideLegend) {
+                entry.labelWidths.clear();
+                this.schedule(chart);
+            }
+        }
     }
 
     /** Takes a chart in hand: reads what the server said, draws it at its real size, and follows that size from then on. */
@@ -214,7 +251,9 @@ export class ChartEngine {
             clip: existing?.clip ?? null,
             release: existing?.release ?? null,
             front: existing?.front ?? null,
-            bar: existing?.bar ?? null
+            bar: existing?.bar ?? null,
+            labelWidths: existing?.labelWidths ?? new Map<string, number>(),
+            labelFont: existing?.labelFont ?? ""
         };
 
         this.charts.set(root, entry);
@@ -252,44 +291,51 @@ export class ChartEngine {
 
         this.dirty.clear();
 
-        // One chart that fails to draw leaves its last frame and is reported; the rest of the frame's charts still draw.
+        const entries: ChartEntry[] = [];
+        const snapshots = new Map<ChartEntry, { readonly view: Span | null; readonly first: boolean }>();
+
         for (const root of roots) {
-            try {
-                this.redraw(root);
-            }
-            catch (error) {
-                console.error("NE.Standard.UI.Web.Charts: a chart could not be drawn; its last frame stands.", root, error);
-            }
+            const entry = this.charts.get(root);
+
+            if (entry === undefined || !root.isConnected)
+                continue;
+
+            entries.push(entry);
+            snapshots.set(entry, { view: entry.view, first: entry.frame === null });
         }
-    }
 
-    private redraw(root: HTMLElement): void {
-        const entry = this.charts.get(root);
-
-        if (entry === undefined || !root.isConnected)
+        if (entries.length === 0)
             return;
 
-        const view = entry.view;
-        const first = entry.frame === null;
+        // Two-phase batch draw: all geometry and font reads finish across every dirty chart before any SVG canvas is replaced.
+        // One chart that fails leaves its last frame and is reported; the rest of the frame's charts still draw.
+        drawChartBatch(
+            entries,
+            this.formatting,
+            (entry, frame) => {
+                const snapshot = snapshots.get(entry);
 
-        // The draw records the box it measured once the legend was in step, so the observer answering the legend's own change finds
-        // nothing new to draw.
-        entry.frame = drawChart(entry, this.formatting);
+                entry.frame = frame;
 
-        if (entry.width >= 2 && entry.height >= 2)
-            entry.needsDraw = false;
+                if (entry.width >= 2 && entry.height >= 2)
+                    entry.needsDraw = false;
 
-        // The canvas is new, and the pointer that stood on a series or a bar of the old one has not moved to say so again.
-        this.reading.redrawn(root, entry);
+                // The canvas is new, and the pointer that stood on a series or a bar of the old one has not moved to say so again.
+                this.reading.redrawn(entry.root, entry);
 
-        // A window the chart was first drawn at on an older stretch stays there; only one at the far end follows the data.
-        if (first)
-            anchor(entry);
+                // A window the chart was first drawn at on an older stretch stays there; only one at the far end follows the data.
+                if (snapshot?.first === true)
+                    anchor(entry);
 
-        // The window slid along with the data, diverging from what the controller holds; settling coalesces a burst of readings
-        // into one message.
-        if (!sameWindow(entry.view, view))
-            this.settle(root);
+                // The window slid along with the data, diverging from what the controller holds; settling coalesces a burst of readings
+                // into one message.
+                if (snapshot !== undefined && !sameWindow(entry.view, snapshot.view))
+                    this.settle(entry.root);
+            },
+            (entry, error) => {
+                console.error("NE.Standard.UI.Web.Charts: a chart could not be drawn; its last frame stands.", entry.root, error);
+            }
+        );
     }
 
     /**
@@ -501,6 +547,35 @@ export class ChartEngine {
                 this.schedule(root);
             }
         }
+    }
+
+    /** Updates the chart canvas's authored `aria-label`, restoring the series or default chart label when pushed blank. */
+    public applyCanvasName(target: Element, value: unknown): void {
+        const root = target.closest<HTMLElement>(RootSelector);
+        const text = typeof value === "string" ? value : value === null || value === undefined ? "" : String(value);
+
+        if (text.trim().length > 0) {
+            root?.setAttribute(ChartAttributes.named, "");
+
+            if (target.getAttribute("aria-label") !== text)
+                target.setAttribute("aria-label", text);
+
+            return;
+        }
+
+        const hadNamed = root?.hasAttribute(ChartAttributes.named) === true;
+
+        root?.removeAttribute(ChartAttributes.named);
+
+        if (!hadNamed && (target.getAttribute("aria-label") ?? "").trim().length > 0)
+            return;
+
+        target.removeAttribute("aria-label");
+
+        const entry = root === null ? null : this.resolve(root);
+
+        if (entry !== null)
+            syncCanvasFallbackLabel(entry, target as SVGSVGElement, this.formatting);
     }
 
     /** A gauge's arc is the stylesheet's own work; its reading is written here, in the page's culture and the page's words. */

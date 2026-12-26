@@ -22,6 +22,7 @@ public abstract partial class ChartComponentRendererBase
 
             ChartSvg.Render(area, CanvasClassName, NominalWidth, NominalHeight, CanvasLabel(context, spec, data), svg =>
             {
+                RenderAccessibleName(context, svg, CanvasNameOperations);
                 RenderCanvasBoundary(svg, spec);
 
                 if (!spec.Bare)
@@ -363,6 +364,7 @@ public abstract partial class ChartComponentRendererBase
 
             ChartSvg.Render(area, CanvasClassName, NominalWidth, NominalHeight, SectorsLabel(context, spec, data, formats), svg =>
             {
+                RenderAccessibleName(context, svg, CanvasNameOperations);
                 RenderCanvasBoundary(svg, spec);
 
                 _ = svg.Element("g", group =>
@@ -524,6 +526,7 @@ public abstract partial class ChartComponentRendererBase
             ChartSvg.Render(area, CanvasClassName, NominalWidth, NominalThickness, SectorsLabel(context, spec, data, formats), svg =>
             {
                 _ = svg.Attribute("preserveAspectRatio", "none");
+                RenderAccessibleName(context, svg, CanvasNameOperations);
                 RenderCanvasBoundary(svg, spec);
 
                 _ = svg.Element("g", group =>
@@ -625,6 +628,7 @@ public abstract partial class ChartComponentRendererBase
 
             ChartSvg.Render(area, CanvasClassName, NominalWidth, NominalHeight, CanvasLabel(context, spec, data), svg =>
             {
+                RenderAccessibleName(context, svg, CanvasNameOperations);
                 RenderCanvasBoundary(svg, spec);
 
                 if (spokes.Length > 0 && radius > 0)

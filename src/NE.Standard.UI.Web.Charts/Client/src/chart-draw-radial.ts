@@ -64,6 +64,16 @@ export type ChartState = {
     height: number;
     /** The id this chart's clip goes by, taken from the page's run of ids the first time the plot is cut. */
     clip: string | null;
+    /** Cached measured widths of axis/spoke tick labels under `labelFont`. */
+    labelWidths?: Map<string, number>;
+    labelFont?: string;
+};
+
+/** Computed font signature for `.ui-chart__label`, used to invalidate cached label widths and configure offscreen 2D canvas measurement. */
+export type ChartLabelFont = {
+    readonly key: string;
+    readonly canvasFont: string;
+    readonly letterSpacing: string;
 };
 
 /** How a value is written on each axis, settled once per draw so a tick and a tooltip read the same. */
@@ -332,7 +342,7 @@ function lastDrawn(parts: readonly Share[]): number {
     return -1;
 }
 
-/** The radar's spokes and their names, measured on the live canvas before it is cleared: a detached text has no length. */
+/** The radar's spokes and their names, measured against the chart's cached label widths. */
 export function readRadarFrame(
     canvas: SVGSVGElement,
     model: ChartModel,
@@ -340,14 +350,14 @@ export function readRadarFrame(
     formats: ChartFormats,
     numbers: NumberCulturePack,
     dates: TemporalCulturePack,
-    formatting: ChartFormatting
+    formatting: ChartFormatting,
+    state?: ChartState,
+    font: ChartLabelFont | null = null
 ): RadarFrame {
     const spokes = radarSpokes(data.series.map(entry => entry.drawn));
     const names = spokes.map(spoke => formatValue(model.x, formats.x, spoke, data.categories, numbers, dates, formatting));
-    const measure = measurer(canvas);
-    const widest = names.reduce((longest, name) => Math.max(longest, measure.width(name)), 0);
-
-    measure.release();
+    const widths = ensureLabelWidths(canvas, state, font, names);
+    const widest = names.reduce((longest, name) => Math.max(longest, widths.get(name) ?? 0), 0);
 
     return { spokes, names, across: widest + LabelGap + PlotInset, down: LabelHeight + LabelGap + PlotInset };
 }
@@ -552,32 +562,136 @@ export function formatValue(
         : formatting.numbers.format(value, format, numbers);
 }
 
-/** How wide a label is in this chart's own type; one hidden text does the measuring for all of them. */
-export function measurer(canvas: SVGSVGElement): { width: (text: string) => number; release: () => void } {
+const MaxCachedLabels = 512;
+const LabelFontRem = 0.6875;
+let offscreenContext: CanvasRenderingContext2D | null | undefined;
+
+function getOffscreenMeasureContext(): CanvasRenderingContext2D | null {
+    if (offscreenContext !== undefined)
+        return offscreenContext;
+
+    if (typeof document === "undefined") {
+        offscreenContext = null;
+        return null;
+    }
+
+    const probe = document.createElement("canvas") as HTMLCanvasElement & { getContext?: (contextId: "2d") => CanvasRenderingContext2D | null };
+    const context = typeof probe.getContext === "function" ? probe.getContext("2d") : null;
+
+    offscreenContext = context !== null && typeof context.measureText === "function" ? context : null;
+    return offscreenContext;
+}
+
+/** Reads the computed font of `.ui-chart__label` without mutating the DOM; returns null in stub test environments without `getComputedStyle`. */
+export function readLabelFont(root: HTMLElement, canvas: SVGSVGElement): ChartLabelFont | null {
+    if (typeof getComputedStyle !== "function")
+        return null;
+
+    const sample = canvas.querySelector(`.${ChartClasses.label}`);
+
+    if (sample !== null) {
+        const style = getComputedStyle(sample);
+        const variantCaps = style.fontVariantCaps === "small-caps" ? "small-caps" : "normal";
+        const canvasFont = `${style.fontStyle || "normal"} ${variantCaps} ${style.fontWeight || "400"} ${style.fontSize || "11px"} ${style.fontFamily || "sans-serif"}`;
+        const letterSpacing = style.letterSpacing || "normal";
+
+        return {
+            key: `${canvasFont}|${letterSpacing}|${style.fontVariant || ""}|${style.fontFeatureSettings || ""}|${style.fontVariantNumeric || ""}`,
+            canvasFont,
+            letterSpacing
+        };
+    }
+
+    const style = getComputedStyle(root);
+    const docRoot = root.ownerDocument?.documentElement;
+    const rem = docRoot !== null && docRoot !== undefined ? (Number.parseFloat(getComputedStyle(docRoot).fontSize) || 16) : 16;
+    const fontSize = `${Math.round(rem * LabelFontRem * 1000) / 1000}px`;
+    const variantCaps = style.fontVariantCaps === "small-caps" ? "small-caps" : "normal";
+    const canvasFont = `${style.fontStyle || "normal"} ${variantCaps} ${style.fontWeight || "400"} ${fontSize} ${style.fontFamily || "sans-serif"}`;
+    const letterSpacing = style.letterSpacing || "normal";
+
+    return {
+        key: `${canvasFont}|${letterSpacing}|${style.fontVariant || ""}|${style.fontFeatureSettings || ""}|${style.fontVariantNumeric || ""}`,
+        canvasFont,
+        letterSpacing
+    };
+}
+
+/** Populates and returns cached pixel widths for `labels` on `state`, invalidating when `font` changes and batching misses. */
+export function ensureLabelWidths(
+    canvas: SVGSVGElement,
+    state: ChartState | undefined,
+    font: ChartLabelFont | null,
+    labels: readonly string[]
+): ReadonlyMap<string, number> {
+    const widths = state === undefined ? new Map<string, number>() : (state.labelWidths ??= new Map<string, number>());
+
+    if (state !== undefined && font !== null && state.labelFont !== font.key) {
+        widths.clear();
+        state.labelFont = font.key;
+    }
+
+    if (widths.size > MaxCachedLabels)
+        widths.clear();
+
+    const missing: string[] = [];
+    const queued = new Set<string>();
+
+    for (const label of labels) {
+        if (!widths.has(label) && !queued.has(label)) {
+            queued.add(label);
+            missing.push(label);
+        }
+    }
+
+    if (missing.length === 0)
+        return widths;
+
+    const context = font === null ? null : getOffscreenMeasureContext();
+
+    if (context !== null && font !== null) {
+        context.font = font.canvasFont;
+
+        const hasCanvasLetterSpacing = "letterSpacing" in context;
+        const extraLetterSpacing = !hasCanvasLetterSpacing && font.letterSpacing !== "normal"
+            ? (Number.parseFloat(font.letterSpacing) || 0)
+            : 0;
+
+        if (hasCanvasLetterSpacing)
+            (context as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = font.letterSpacing === "normal" ? "0px" : font.letterSpacing;
+
+        for (const label of missing) {
+            const extra = extraLetterSpacing !== 0 ? Math.max(0, label.length - 1) * extraLetterSpacing : 0;
+
+            widths.set(label, context.measureText(label).width + extra);
+        }
+
+        return widths;
+    }
+
+    // Fallback when 2D canvas measurement is unavailable (such as stub DOM unit tests): measure all missing labels in one `<tspan>` pass.
     const element = document.createElementNS(SvgNamespace, "text");
-    const widths = new Map<string, number>();
+    const spans: SVGTextContentElement[] = [];
 
     element.setAttribute("class", ChartClasses.label);
     element.setAttribute("visibility", "hidden");
+
+    for (const label of missing) {
+        const span = document.createElementNS(SvgNamespace, "tspan") as SVGTextContentElement;
+
+        span.textContent = label;
+        element.appendChild(span);
+        spans.push(span);
+    }
+
     canvas.appendChild(element);
 
-    return {
-        width: label => {
-            const cached = widths.get(label);
+    for (let i = 0; i < missing.length; i++)
+        widths.set(missing[i], spans[i].getComputedTextLength());
 
-            if (cached !== undefined)
-                return cached;
+    element.remove();
 
-            element.textContent = label;
-
-            const measured = element.getComputedTextLength();
-
-            widths.set(label, measured);
-
-            return measured;
-        },
-        release: () => element.remove()
-    };
+    return widths;
 }
 
 /** A point's two circles where it stands: the mark, and the fixed-size one the pointer answers, carrying the tooltip. */

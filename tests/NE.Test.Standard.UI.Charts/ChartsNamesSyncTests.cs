@@ -61,7 +61,7 @@ public sealed partial class ChartsNamesSyncTests
     [Fact]
     public void EveryOperationIsSpelledOnBothSides()
     {
-        string[] server = [ChartComponentRendererBase.SinkKind, ChartComponentRendererBase.WindowValueKind, GaugeComponentRenderer.ValueOperationKind, ShareBarComponentRenderer.TotalOperationKind];
+        string[] server = [ChartComponentRendererBase.SinkKind, ChartComponentRendererBase.WindowValueKind, ChartComponentRendererBase.CanvasNameOperationKind, GaugeComponentRenderer.ValueOperationKind, ShareBarComponentRenderer.TotalOperationKind];
 
         Assert.Equal(server.Order(StringComparer.Ordinal), ReadTable("ChartOperations").Order(StringComparer.Ordinal));
     }

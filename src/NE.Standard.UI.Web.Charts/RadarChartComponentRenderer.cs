@@ -15,5 +15,5 @@ public class RadarChartComponentRenderer : ChartComponentRendererBase
     protected override UIChartAxis DefaultXAxis => UIChartAxis.Category();
 
     protected override ChartLineOptions ReadLineOptions(WebRenderContext context)
-        => new(false, false, ReadRenderValue(context, RadarChartComponent.ShowMarkersProperty, true));
+        => new(false, false, ReadRenderValue(context, IMarkerChartComponent.ShowMarkersProperty, true));
 }

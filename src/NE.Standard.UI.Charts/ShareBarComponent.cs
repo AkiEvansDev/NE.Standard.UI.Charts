@@ -8,13 +8,10 @@ namespace NE.Standard.UI.Charts;
 /// One series as parts of a single bar: a row's x names the part, its value is its length, and what the parts leave of a total is
 /// the bar's empty track.
 /// </summary>
+[UIComponentPropertyBlock(typeof(IShareChartComponent))]
 public abstract partial class ShareBarComponent<T>(string? id = null) : ChartComponentBase<T>(id), IShareChartComponent
     where T : ShareBarComponent<T>, IUIComponentDefinition
 {
-    /// <inheritdoc/>
-    [UIComponentProperty(Contract = typeof(IShareChartComponent), IsBindable = false, DefaultValue = false)]
-    public bool? ShowLegendValues { get; set; }
-
     /// <inheritdoc/>
     /// <remarks>Parts of one bar have no x axis to window.</remarks>
     protected override bool HasWindow => false;

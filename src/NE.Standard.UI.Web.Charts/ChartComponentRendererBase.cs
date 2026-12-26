@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
+using NE.Standard.UI.Authoring.Components;
 using NE.Standard.UI.Charts;
 using NE.Standard.UI.Compiled.Models;
+using NE.Standard.UI.Primitives.Json;
 using NE.Standard.UI.Primitives.Localization;
 using NE.Standard.UI.Primitives.Styling;
 using NE.Standard.UI.Web.Abstractions.Html;
@@ -51,6 +53,14 @@ public abstract partial class ChartComponentRendererBase : WebComponentRendererB
 
     /// <summary>On a share bar's root: the whole its parts are shares of, as an invariant number, written again by a bound one's push.</summary>
     public const string TotalAttribute = "data-ui-chart-total";
+
+    /// <summary>On the root when <see cref="IAccessibleNameComponent.AccessibleName"/> names the chart canvas.</summary>
+    public const string NamedAttribute = "data-ui-chart-named";
+
+    /// <summary>The DOM operation updating a chart canvas's authored <c>aria-label</c> and restoring its series fallback when blank.</summary>
+    public const string CanvasNameOperationKind = "chart-canvas-name";
+
+    private static readonly WebDomOperation[] CanvasNameOperations = [WebDomOperation.Custom(CanvasNameOperationKind, target: $".{CanvasClassName}")];
 
     /// <summary>The kinds the browser draws, which is also what decides whether a range has to hold zero.</summary>
     protected const string LineKind = "line";
@@ -220,6 +230,13 @@ public abstract partial class ChartComponentRendererBase : WebComponentRendererB
 
         // Once, on the root: the engine formats a tick and a tooltip by the nearest packs, as the typed cells of a grid do. They are
         // the page's, so a language switch writes them again before the chart draws itself anew.
+        RenderTooltip(context, root);
+
+        _ = ResolveRenderValue(context, IAccessibleNameComponent.AccessibleNameProperty, out string? accessibleName, out _);
+
+        if (!string.IsNullOrWhiteSpace(accessibleName))
+            _ = root.Attribute(NamedAttribute);
+
         NumberCultureRenderer.RenderNumberCulture(root, culture);
         TemporalCultureRenderer.RenderTemporalCulture(root, culture);
         _ = root.Attribute(WebAttributes.PageCulture);
@@ -241,8 +258,8 @@ public abstract partial class ChartComponentRendererBase : WebComponentRendererB
         if (spec.Pressable)
             _ = root.Class(PressableClassName);
 
-        _ = root.Attribute(ModelAttribute, JsonSerializer.Serialize(BuildModel(spec, data, context), WebWireJson.Options));
-        _ = root.Attribute(RowsAttribute, JsonSerializer.Serialize(data.Slots, WebWireJson.Options));
+        _ = root.Attribute(ModelAttribute, JsonSerializer.Serialize(BuildModel(spec, data, context), UIWireJson.Options));
+        _ = root.Attribute(RowsAttribute, JsonSerializer.Serialize(data.Slots, UIWireJson.Options));
 
         // The window is the x axis this frame draws; the y axis covers what the series reach inside it. Formats follow the
         // resolved scales, as the browser's do, so a tick and tooltip read the same on both sides.
@@ -431,7 +448,7 @@ public abstract partial class ChartComponentRendererBase : WebComponentRendererB
             _ = RenderProperty<UIChartWindow?>(context, value, IChartComponent.VisibleRangeProperty, static (target, window) =>
             {
                 if (window is UIChartWindow view && double.IsFinite(view.From) && double.IsFinite(view.To) && view.To > view.From)
-                    _ = target.Attribute(WindowAttribute, JsonSerializer.Serialize(view, WebWireJson.Options));
+                    _ = target.Attribute(WindowAttribute, JsonSerializer.Serialize(view, UIWireJson.Options));
             }, [WebDomOperation.Custom(WindowValueKind)]);
         });
     }

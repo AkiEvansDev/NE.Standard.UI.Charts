@@ -1,4 +1,5 @@
 using NE.Standard.UI.Abstractions.Binding.Properties;
+using NE.Standard.UI.Primitives.Annotations;
 
 namespace NE.Standard.UI.Charts;
 
@@ -11,5 +12,6 @@ public interface IStackedChartComponent
     static UIProperty StackedProperty { get; } = new(nameof(Stacked));
 
     /// <summary>Whether the series stand on one another, so what the viewer reads at an x is the total.</summary>
-    bool? Stacked { get; }
+    [UIComponentProperty(IsBindable = false, DefaultValue = false)]
+    bool? Stacked { get; set; }
 }

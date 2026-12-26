@@ -6,7 +6,8 @@ import test from "node:test";
 
 import type { PluginEngineContext } from "ne-standard-ui";
 import type { ChartModel } from "../src/chart-model.ts";
-import { ChartAttributes, ChartClasses } from "../src/chart-names.ts";
+import { ChartAttributes, ChartClasses, ClientNames } from "../src/chart-names.ts";
+import { readLabelFont } from "../src/chart-draw-radial.ts";
 import { readNumber } from "./framework-numbers.ts";
 import { element, installStubDom, real, resetStubDom, StubElement, stubDocument } from "./stub-dom.ts";
 
@@ -183,4 +184,165 @@ test("a chart mounted in an inactive 0x0 tab populated via collection sink befor
     invokeResize();
     assert.equal(frames.length, 0, "settled empty-slice chart ignores redundant same-size ResizeObserver ticks");
     engine.dispose();
+});
+
+test("hidden 0x0 side-legend pie chart avoids turnBeside/0px width until revealed, and redraws on fonts loadingdone", () => {
+    resetStubDom();
+    frames.length = 0;
+    resizeHandler = null;
+
+    let fontsLoadedListener: (() => void) | null = null;
+    const pieModel: ChartModel = {
+        ...model,
+        kind: "pie",
+        legend: "End",
+        valuePath: "Value",
+        xPath: "Name"
+    };
+
+    const page = Object.assign(element("div", ""), {
+        fonts: {
+            addEventListener: (type: string, handler: () => void) => {
+                if (type === "loadingdone")
+                    fontsLoadedListener = handler;
+            },
+            removeEventListener: () => {}
+        }
+    });
+    const chart = Object.assign(
+        element("div", ChartClasses.root, { [ChartAttributes.model]: JSON.stringify(pieModel), [ChartAttributes.rows]: JSON.stringify([{ Name: "North", Value: 12 }]) }, page),
+        { clientWidth: 0 }
+    );
+    const areaEl = Object.assign(element("div", ChartClasses.area, {}, chart), { clientHeight: 0 });
+    const canvas = element("svg", ChartClasses.canvas, {}, areaEl);
+    let width = 0;
+    let height = 0;
+
+    Object.assign(canvas, { getBoundingClientRect: () => ({ left: 0, top: 0, width, height }) });
+    stubDocument.body.append(page);
+
+    const prevGetComputedStyle = (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+    Object.assign(globalThis, {
+        getComputedStyle: () => ({ paddingLeft: "0px", paddingRight: "0px", columnGap: "8px", fontSize: "16px", fontVariant: "tabular-nums", fontVariantCaps: "normal" })
+    });
+
+    try {
+        const context = {
+            root: page,
+            numbers: { parseInvariant: readNumber, readCulture: () => ({}), format: (value: number) => String(value) },
+            temporal: { parse: () => null, readCulture: () => ({}) },
+            strings: {
+                text: (key: string) => key,
+                format: (key: string) => key,
+                resolveText: (text: string) => text,
+                resolve: (words: string) => words,
+                onChange: () => () => {}
+            },
+            names: { tooltip: "data-tooltip" },
+            popups: { focusReturn: () => null },
+            dom: { ensureId: (_target: StubElement, prefix: string) => `${prefix}-1` },
+            colors: { count: () => 8, color: () => "red" },
+            tooltips: { escape: (text: string) => text, show: () => {}, hide: () => {} },
+            states: { isInert: () => false },
+            wheel: { pixels: () => ({ x: 0, y: 0 }), notch: 100 },
+            observeSize: (_target: StubElement, handler: () => void) => {
+                resizeHandler = handler;
+                return () => {};
+            },
+            rows: { readPath: (item: unknown, path: string) => (item as Record<string, unknown>)[path] },
+            observeComponents: () => ({ disconnect: () => {} })
+        } as unknown as PluginEngineContext;
+
+        const engine = new ChartEngine(context);
+
+        while (frames.length > 0)
+            frames.shift()!();
+
+        // While hidden at 0x0, turnBeside and 0px inline width must NOT be stamped.
+        assert.equal(chart.classList.contains(ClientNames.turnBeside), false);
+        assert.equal((areaEl.style as unknown as { width?: string }).width ?? "", "");
+
+        // Reveal at 500x260: turnBeside fits 260px square beside legend.
+        chart.clientWidth = 500;
+        areaEl.clientHeight = 260;
+        width = 260;
+        height = 260;
+        invokeResize();
+
+        while (frames.length > 0)
+            frames.shift()!();
+
+        assert.equal(chart.classList.contains(ClientNames.turnBeside), true);
+        assert.equal((areaEl.style as unknown as { width?: string }).width, "260px");
+
+        // `document.fonts` `loadingdone` schedules a redraw even for a pie chart with empty `labelWidths`, re-evaluating side-legend fit.
+        assert.equal(frames.length, 0);
+        assert.notEqual(fontsLoadedListener, null);
+        fontsLoadedListener!();
+        assert.equal(frames.length, 1);
+
+        engine.dispose();
+    }
+    finally {
+        if (prevGetComputedStyle === undefined)
+            delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+        else
+            Object.assign(globalThis, { getComputedStyle: prevGetComputedStyle });
+    }
+});
+
+test("readLabelFont emits CSS 2.1 fontVariantCaps in canvasFont instead of CSS Fonts 4 fontVariant keywords", () => {
+    resetStubDom();
+
+    const root = element("div", ChartClasses.root);
+    const canvas = element("svg", ChartClasses.canvas, {}, root);
+    const sample = element("text", ChartClasses.label, {}, canvas);
+    const prevGetComputedStyle = (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+
+    try {
+        Object.assign(globalThis, {
+            getComputedStyle: () => ({
+                fontStyle: "normal",
+                fontVariant: "tabular-nums",
+                fontVariantCaps: "normal",
+                fontVariantNumeric: "tabular-nums",
+                fontFeatureSettings: "\"tnum\"",
+                fontWeight: "500",
+                fontSize: "11px",
+                fontFamily: "Inter, sans-serif",
+                letterSpacing: "normal"
+            })
+        });
+
+        const tabular = readLabelFont(real<HTMLElement>(root), real<SVGSVGElement>(canvas));
+        assert.notEqual(tabular, null);
+        assert.equal(tabular!.canvasFont, "normal normal 500 11px Inter, sans-serif");
+        assert.ok(tabular!.key.includes("tabular-nums"));
+
+        Object.assign(globalThis, {
+            getComputedStyle: () => ({
+                fontStyle: "italic",
+                fontVariant: "small-caps tabular-nums",
+                fontVariantCaps: "small-caps",
+                fontVariantNumeric: "tabular-nums",
+                fontFeatureSettings: "",
+                fontWeight: "600",
+                fontSize: "12px",
+                fontFamily: "Inter, sans-serif",
+                letterSpacing: "0.5px"
+            })
+        });
+
+        const smallCaps = readLabelFont(real<HTMLElement>(root), real<SVGSVGElement>(canvas));
+        assert.notEqual(smallCaps, null);
+        assert.equal(smallCaps!.canvasFont, "italic small-caps 600 12px Inter, sans-serif");
+        assert.equal(smallCaps!.letterSpacing, "0.5px");
+    }
+    finally {
+        sample.remove();
+        if (prevGetComputedStyle === undefined)
+            delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+        else
+            Object.assign(globalThis, { getComputedStyle: prevGetComputedStyle });
+    }
 });

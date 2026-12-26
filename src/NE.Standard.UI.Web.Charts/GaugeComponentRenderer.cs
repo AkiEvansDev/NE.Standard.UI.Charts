@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using NE.Standard.UI.Charts;
+using NE.Standard.UI.Shell.Localization;
 using NE.Standard.UI.Web.Abstractions.Html;
 using NE.Standard.UI.Web.Abstractions.Rendering;
 using NE.Standard.UI.Web.Abstractions.Theming;
@@ -68,6 +69,9 @@ public class GaugeComponentRenderer : WebComponentRendererBase
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(root);
+
+        RenderTooltip(context, root);
+        RenderAccessibleName(context, root);
 
         CultureInfo culture = ResolveCulture(context);
 
@@ -269,6 +273,6 @@ public class GaugeComponentRenderer : WebComponentRendererBase
     /// <summary>The reading's number as the page's culture writes it; the page's own word for none where there is no reading.</summary>
     private static string Reading(WebRenderContext context, double? value, string format, CultureInfo culture)
         => value is double number
-            ? WebNumberFormat.Format(number, format, WebNumberCulturePack.FromCulture(culture))
+            ? WebNumberFormat.Format(number, format, UINumberCulturePack.FromCulture(culture))
             : context.Translate(ChartsStrings.NoReading);
 }

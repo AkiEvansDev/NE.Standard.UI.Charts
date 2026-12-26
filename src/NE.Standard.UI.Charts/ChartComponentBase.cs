@@ -17,7 +17,9 @@ namespace NE.Standard.UI.Charts;
 /// <summary>
 /// The base every chart shares: rows, x, series, axes and legend; a chart hosts no item template.
 /// </summary>
-public abstract partial class ChartComponentBase<T>(string? id = null) : ItemsComponentBase<T, IBindableItem>(id), IChartComponent, IItemValuesComponent, IPressablePartsComponent, IClientWriteCheckComponent
+[UIComponentPropertyBlock(typeof(ITooltipComponent))]
+[UIComponentPropertyBlock(typeof(IAccessibleNameComponent))]
+public abstract partial class ChartComponentBase<T>(string? id = null) : ItemsComponentBase<T, IBindableItem>(id), IChartComponent, IItemValuesComponent, ITooltipComponent, IAccessibleNameComponent, IPressablePartsComponent, IClientWriteCheckComponent
     where T : ChartComponentBase<T>, IUIComponentDefinition
 {
     private readonly List<UIChartSeries> _series = [];
@@ -136,30 +138,30 @@ public abstract partial class ChartComponentBase<T>(string? id = null) : ItemsCo
     /// Binds <see cref="VisibleRange"/> to a path; it takes the page's window back only while the chart zooms or follows the latest,
     /// so a chart that moves no window refuses a forged one, whichever was said first.
     /// </summary>
-    public T BindVisibleRange(string path, UIBindingScope scope = UIBindingScope.Root, UIBindingMode mode = UIBindingMode.TwoWay)
+    public T BindVisibleRange(string path, UIBindingScope scope = UIBindingScope.Root, UIBindingMode mode = UIBindingMode.TwoWay, bool optional = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
-        return BindVisibleRange(RecursivePath.Parse(path), scope, mode);
+        return BindVisibleRange(RecursivePath.Parse(path), scope, mode, optional);
     }
 
-    /// <inheritdoc cref="BindVisibleRange(string, UIBindingScope, UIBindingMode)"/>
-    public T BindVisibleRange(RecursivePath path, UIBindingScope scope = UIBindingScope.Root, UIBindingMode mode = UIBindingMode.TwoWay)
+    /// <inheritdoc cref="BindVisibleRange(string, UIBindingScope, UIBindingMode, bool)"/>
+    public T BindVisibleRange(RecursivePath path, UIBindingScope scope = UIBindingScope.Root, UIBindingMode mode = UIBindingMode.TwoWay, bool optional = false)
     {
         ArgumentNullException.ThrowIfNull(path);
 
-        _windowBinding = UIBinding.Property(IChartComponent.VisibleRangeProperty, path, scope, mode);
+        _windowBinding = UIBinding.Property(IChartComponent.VisibleRangeProperty, path, scope, mode, optional);
         BindWindow();
 
         return Self;
     }
 
-    /// <inheritdoc cref="BindVisibleRange(string, UIBindingScope, UIBindingMode)"/>
-    public T BindVisibleRange<TSource>(Expression<Func<TSource, object?>> path, UIBindingScope scope = UIBindingScope.Root, UIBindingMode mode = UIBindingMode.TwoWay)
+    /// <inheritdoc cref="BindVisibleRange(string, UIBindingScope, UIBindingMode, bool)"/>
+    public T BindVisibleRange<TSource>(Expression<Func<TSource, object?>> path, UIBindingScope scope = UIBindingScope.Root, UIBindingMode mode = UIBindingMode.TwoWay, bool optional = false)
     {
         ArgumentNullException.ThrowIfNull(path);
 
-        return BindVisibleRange(RecursivePath.FromExpression(path), scope, mode);
+        return BindVisibleRange(RecursivePath.FromExpression(path), scope, mode, optional);
     }
 
     /// <summary>The window bound as the author said where the chart moves it, else one way: no gesture of its own writes it back.</summary>

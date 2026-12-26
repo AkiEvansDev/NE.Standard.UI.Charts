@@ -1,4 +1,5 @@
 using NE.Standard.UI.Abstractions.Binding.Properties;
+using NE.Standard.UI.Primitives.Annotations;
 
 namespace NE.Standard.UI.Charts;
 
@@ -11,5 +12,6 @@ public interface IShareChartComponent
     static UIProperty ShowLegendValuesProperty { get; } = new(nameof(ShowLegendValues));
 
     /// <summary>Whether the legend is a table: each part's name, its value and its share of the whole.</summary>
-    bool? ShowLegendValues { get; }
+    [UIComponentProperty(IsBindable = false, DefaultValue = false)]
+    bool? ShowLegendValues { get; set; }
 }

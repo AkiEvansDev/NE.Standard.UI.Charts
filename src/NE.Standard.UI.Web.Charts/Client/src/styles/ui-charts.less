@@ -445,12 +445,12 @@
 }
 
     @media @{ui-can-hover} {
-        .ui-chart__legend-entry:hover:not(:disabled, [aria-disabled="true"]) {
+        .ui-chart__legend-entry@{ui-button-live}:hover {
             color: @ui-text-ink;
         }
     }
 
-    .ui-chart__legend-entry:focus-visible {
+    .ui-chart__legend-entry@{ui-button-live}@{ui-keyboard-focus} {
         color: @ui-text-ink;
     }
 
@@ -469,6 +469,7 @@
 
 :is(.ui-chart--bar, .ui-chart--area, .ui-chart--pie, .ui-chart--share) .ui-chart__legend-mark {
     border-radius: 2px;
+    corner-shape: @ui-corner-shape;
 }
 
 .ui-chart__legend-entry--off > .ui-chart__legend-mark {

@@ -8,13 +8,10 @@ namespace NE.Standard.UI.Charts;
 /// <summary>
 /// One series as sectors of a turn: a row's x names the sector, its value is the share.
 /// </summary>
+[UIComponentPropertyBlock(typeof(IShareChartComponent))]
 public abstract partial class PieChartComponent<T>(string? id = null) : ChartComponentBase<T>(id), IShareChartComponent
     where T : PieChartComponent<T>, IUIComponentDefinition
 {
-    /// <inheritdoc/>
-    [UIComponentProperty(Contract = typeof(IShareChartComponent), IsBindable = false, DefaultValue = false)]
-    public bool? ShowLegendValues { get; set; }
-
     /// <inheritdoc/>
     /// <remarks>Sectors of a turn have no x axis to window.</remarks>
     protected override bool HasWindow => false;

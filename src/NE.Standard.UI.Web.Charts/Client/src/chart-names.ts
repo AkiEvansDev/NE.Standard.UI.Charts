@@ -8,6 +8,7 @@ export const ChartAttributes = {
     series: "data-ui-chart-series",
     window: "data-ui-chart-window",
     point: "data-ui-chart-point",
+    named: "data-ui-chart-named",
     /** On a sector: what its tooltip says, shown against the sector's own middle rather than the ring it is cut from. */
     sectorTooltip: "data-ui-chart-tooltip",
     /** On a share bar's root: the whole its parts are shares of, as an invariant number; none where the author set none. */
@@ -121,6 +122,7 @@ export const ChartEvents = {
 export const ChartOperations = {
     sink: "chart",
     window: "chart-window",
+    canvasName: "chart-canvas-name",
     gaugeValue: "chart-gauge-value",
     total: "chart-total"
 } as const;

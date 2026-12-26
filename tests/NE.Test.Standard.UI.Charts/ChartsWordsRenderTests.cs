@@ -79,6 +79,23 @@ public sealed class ChartsWordsRenderTests
     }
 
     [Fact]
+    public async Task ABlankBoundAccessibleNameLeavesTheSeriesCanvasLabelAndOmitsNamedMark()
+    {
+        (var html, WebRenderMetadata metadata) = await RenderAsync<BoundAccessibleNameChartView>();
+        var rootTag = RenderedView.FirstTag(RenderedView.From(html, "ui-chart"));
+        var canvasTag = RenderedView.FirstTag(RenderedView.From(html, "ui-chart__canvas"));
+
+        Assert.DoesNotContain(ChartComponentRendererBase.NamedAttribute, rootTag, StringComparison.Ordinal);
+        Assert.Contains("aria-label=\"", canvasTag, StringComparison.Ordinal);
+        Assert.Contains(
+            metadata.PropertyDefinitions,
+            static definition => definition.PropertyName == IAccessibleNameComponent.AccessibleNameProperty.Name
+                && definition.Operations.Count == 1
+                && definition.Operations[0].Kind == ChartComponentRendererBase.CanvasNameOperationKind
+        );
+    }
+
+    [Fact]
     public async Task ABoundDonutCentreIsBoundOnItsOwnElement()
     {
         (var html, _) = await RenderAsync<BoundDonutView>();
@@ -561,6 +578,19 @@ public sealed class ChartsWordsRenderTests
                 .SetValuePath(nameof(ChartsLongWordsRow.Value))
                 .AddSeries(new UIChartSeries { Key = "test.west", Caption = "test.west" }.AsContent())
                 .AddSeries(new UIChartSeries { Key = "test.east" }.AsContent());
+    }
+
+    private sealed class BoundAccessibleNameChartView : UIViewBase, IUIViewDefinition
+    {
+        public static string ViewKey => "test.charts.bound-accessible-name";
+
+        protected override IVisualComponent CreateContent()
+            => new LineChartComponent("chart")
+                .BindAccessibleName(nameof(ChartsWordsController.Caption))
+                .SetItems([new ChartsWordsRow { Id = "r1", Name = "Jan", West = 4, East = 8 }])
+                .SetX(nameof(ChartsWordsRow.Name))
+                .SetXAxis(UIChartAxis.Category())
+                .AddSeries("west", "test.west", nameof(ChartsWordsRow.West));
     }
 }
 

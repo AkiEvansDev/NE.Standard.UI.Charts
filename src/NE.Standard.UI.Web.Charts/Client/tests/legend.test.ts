@@ -192,6 +192,13 @@ test("a turn beside its legend stands on an area as wide as it needs, and takes 
     // A chart that is no turn is never fitted.
     fitTurn(real<HTMLElement>(root), pie as unknown as HTMLElement, "End", null);
     assert.equal(pie.style.width, "");
+
+    // A hidden 0x0 turn chart leaves `.ui-chart--turn-beside` and inline `width` untouched until revealed with a box.
+    const hiddenRoot = Object.assign(chart(), { clientWidth: 0 });
+    const hiddenPie = area(0);
+    fitTurn(real<HTMLElement>(hiddenRoot), hiddenPie as unknown as HTMLElement, "End", 0);
+    assert.equal(hiddenPie.style.width, "");
+    assert.equal(hiddenRoot.classList.contains(ClientNames.turnBeside), false);
 });
 
 test("a legend created or updated on the client carries its values and columns classes and variable", () => {

@@ -68,6 +68,9 @@ export type ChartEntry = {
      */
     front: string | null;
     bar: BarKey | null;
+    /** Cached measured widths of axis/spoke tick labels under `labelFont`. */
+    readonly labelWidths: Map<string, number>;
+    labelFont: string;
 };
 
 export type ChartReadingHost = {
@@ -107,6 +110,14 @@ export class ChartReading {
     }
 
     public redrawn(root: HTMLElement, entry: ChartEntry): void {
+        if (this.shared === root && (entry.frame?.rule ?? null) === null)
+            this.closeShared();
+
+        if (this.sector !== null && !this.sector.isConnected) {
+            this.sector = null;
+            this.tooltips.hide();
+        }
+
         markFront(entry);
         this.pointPress.redrawn(root);
     }

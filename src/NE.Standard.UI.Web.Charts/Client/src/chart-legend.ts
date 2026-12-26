@@ -230,35 +230,68 @@ function writeLegendButton(button: Element, entry: LegendEntry, hidden: boolean)
         button.classList.toggle(ClientNames.legendOff, hidden);
 }
 
-/**
- * A start or end legend beside the plot while the chart has room for both, under it (`ui-chart--legend-under`) where it has not.
- * Its width is its widest entry's, which reads the same beside the plot and under it, so the choice never flips on its own redraw.
- */
-export function placeSideLegend(root: HTMLElement, placement: ChartModel["legend"]): void {
+/** Reads whether a start or end legend must drop under the plot, avoiding layout reads altogether for other placements. */
+export function readSideLegendUnder(root: HTMLElement, placement: ChartModel["legend"]): boolean | null {
+    if (placement !== "Start" && placement !== "End")
+        return false;
+
     const legend = legendOf(root);
     const width = root.clientWidth;
 
     // A chart with no box yet (hidden) decides once it has one.
     if (width === 0)
-        return;
+        return null;
 
-    let under = false;
+    if (legend === null)
+        return false;
 
-    if (legend !== null && (placement === "Start" || placement === "End")) {
-        const style = getComputedStyle(legend);
-        const widest = Math.max(0, ...[...legend.children].map(entry => entry instanceof HTMLElement ? entry.offsetWidth : 0));
-        const legendWidth = widest + (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+    const style = getComputedStyle(legend);
+    const widest = Math.max(0, ...[...legend.children].map(entry => entry instanceof HTMLElement ? entry.offsetWidth : 0));
+    const legendWidth = widest + (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
 
-        under = legendFallsUnder(width, legendWidth, Number.parseFloat(getComputedStyle(root).columnGap) || 0);
-    }
+    return legendFallsUnder(width, legendWidth, Number.parseFloat(getComputedStyle(root).columnGap) || 0);
+}
 
-    if (root.classList.contains(ClientNames.legendUnder) !== under)
+/** Applies the side-legend placement class computed by `readSideLegendUnder` when it changed. */
+export function writeSideLegendUnder(root: HTMLElement, under: boolean | null): void {
+    if (under !== null && root.classList.contains(ClientNames.legendUnder) !== under)
         root.classList.toggle(ClientNames.legendUnder, under);
 }
 
 /** Whether a side legend falls under the plot: the chart's width less the legend's and the gap between them leaves the plot too narrow. */
 export function legendFallsUnder(chartWidth: number, legendWidth: number, gap: number): boolean {
     return chartWidth - legendWidth - gap < SidePlotFloor;
+}
+
+export type TurnAreaFit = {
+    readonly beside: boolean;
+    readonly width: string;
+};
+
+/** Reads the square-plus-gutter area width for a pie or radar chart beside a start or end legend without mutating styles. */
+export function readTurnAreaFit(root: HTMLElement, area: HTMLElement, placement: ChartModel["legend"], gutter: number | null): TurnAreaFit | null {
+    const beside = gutter !== null && (placement === "Start" || placement === "End") && !root.classList.contains(ClientNames.legendUnder);
+
+    if (!beside)
+        return { beside: false, width: "" };
+
+    // A chart with no box yet (hidden) decides once it has one, rather than stamping `.ui-chart--turn-beside` and `width: 0px`.
+    if ((typeof root.clientWidth === "number" && root.clientWidth <= 0) || !(area.clientHeight > 0))
+        return null;
+
+    return { beside: true, width: `${Math.max(0, Math.round(area.clientHeight + gutter))}px` };
+}
+
+/** Applies the turn area class and width computed by `readTurnAreaFit` when either changed. */
+export function writeTurnAreaFit(root: HTMLElement, area: HTMLElement, fit: TurnAreaFit | null): void {
+    if (fit === null)
+        return;
+
+    if (root.classList.contains(ClientNames.turnBeside) !== fit.beside)
+        root.classList.toggle(ClientNames.turnBeside, fit.beside);
+
+    if (area.style.width !== fit.width)
+        area.style.width = fit.width;
 }
 
 /**
@@ -268,12 +301,5 @@ export function legendFallsUnder(chartWidth: number, legendWidth: number, gap: n
  * moves nothing the chart's own size is read from, so the draw that sets it does not draw again.
  */
 export function fitTurn(root: HTMLElement, area: HTMLElement, placement: ChartModel["legend"], gutter: number | null): void {
-    const beside = gutter !== null && (placement === "Start" || placement === "End") && !root.classList.contains(ClientNames.legendUnder);
-    const width = beside ? `${Math.max(0, Math.round(area.clientHeight + gutter))}px` : "";
-
-    if (root.classList.contains(ClientNames.turnBeside) !== beside)
-        root.classList.toggle(ClientNames.turnBeside, beside);
-
-    if (area.style.width !== width)
-        area.style.width = width;
+    writeTurnAreaFit(root, area, readTurnAreaFit(root, area, placement, gutter));
 }

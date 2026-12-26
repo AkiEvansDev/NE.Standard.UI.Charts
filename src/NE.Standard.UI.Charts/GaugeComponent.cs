@@ -11,7 +11,9 @@ namespace NE.Standard.UI.Charts;
 /// <summary>
 /// One value on an arc, read in a range with bands that say what it means.
 /// </summary>
-public abstract partial class GaugeComponent<T>(string? id = null) : VisualComponentBase<T>(id)
+[UIComponentPropertyBlock(typeof(ITooltipComponent))]
+[UIComponentPropertyBlock(typeof(IAccessibleNameComponent))]
+public abstract partial class GaugeComponent<T>(string? id = null) : VisualComponentBase<T>(id), ITooltipComponent, IAccessibleNameComponent
     where T : GaugeComponent<T>, IUIComponentDefinition
 {
     private readonly List<UIGaugeBand> _bands = [];

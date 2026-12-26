@@ -6,7 +6,8 @@ namespace NE.Standard.UI.Charts;
 /// <summary>
 /// One or more series drawn as lines over an x axis: a point is an item of the bound collection, and a patch moves a point.
 /// </summary>
-public abstract partial class LineChartComponent<T>(string? id = null) : ChartComponentBase<T>(id)
+[UIComponentPropertyBlock(typeof(IMarkerChartComponent))]
+public abstract partial class LineChartComponent<T>(string? id = null) : ChartComponentBase<T>(id), IMarkerChartComponent
     where T : LineChartComponent<T>, IUIComponentDefinition
 {
     /// <summary>
@@ -20,12 +21,6 @@ public abstract partial class LineChartComponent<T>(string? id = null) : ChartCo
     /// </summary>
     [UIComponentProperty(IsBindable = false, DefaultValue = false)]
     public bool? Smooth { get; set; }
-
-    /// <summary>
-    /// Gets or sets whether a mark is drawn at every point. A series may say otherwise.
-    /// </summary>
-    [UIComponentProperty(IsBindable = false, DefaultValue = true)]
-    public bool? ShowMarkers { get; set; }
 }
 
 /// <summary>
