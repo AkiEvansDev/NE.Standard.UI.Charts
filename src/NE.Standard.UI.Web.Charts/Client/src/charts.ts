@@ -22,12 +22,12 @@ const api = frameworkApi();
 api.registerValueReader({ kind: ChartOperations.window, read: readChartWindow });
 
 // The viewer settled on a window: the value has reached the server by the time a command wired to this runs.
-api.registerEvent(ChartEvents.windowChange, { settlesValue: true });
+api.registerEvent(ChartEvents.windowChange, { settlesValue: true, ownTarget: true });
 
-// A press on a point: the command's keys are the point's and its series', named by the chart rather than the `data-ui-key`
-// chain, since a chart draws no rows to address by.
+// A press on a point: the command's keys are the point's and its series', appended after any enclosing row keys.
 api.registerEvent<CustomEvent<{ point: string; series: string }>>(ChartEvents.pointClick, {
-    dynamicParameters: context => [context.domEvent.detail?.point ?? "", context.domEvent.detail?.series ?? ""]
+    ownTarget: true,
+    dynamicParameters: context => [...context.dynamicParameters, context.domEvent.detail?.point ?? "", context.domEvent.detail?.series ?? ""]
 });
 
 api.registerEngine(context => {

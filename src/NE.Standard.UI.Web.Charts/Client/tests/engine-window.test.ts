@@ -125,6 +125,7 @@ function livePage(view: Span | null, xs: readonly number[] = Array.from({ length
     let released = 0;
     let disconnected = 0;
     let unsubscribedStrings = 0;
+    let notifyInert = (): void => undefined;
     // What the engine hears of a removal anywhere on the page: the handler it gave for every element's childList.
     const removals: (() => void)[] = [];
     let mutated: ((charts: Iterable<StubElement>) => void) | null = null;
@@ -165,7 +166,13 @@ function livePage(view: Span | null, xs: readonly number[] = Array.from({ length
         dom: { ensureId: (_target: StubElement, prefix: string) => `${prefix}-1` },
         colors: { count: () => 8, color: () => "red" },
         tooltips: { escape: (text: string) => text, show: () => {}, hide: () => {} },
-        states: { isInert: () => inert },
+        states: {
+            isInert: () => inert,
+            observeInert: (_root: unknown, _selector: string, handler: () => void) => {
+                notifyInert = handler;
+                return () => undefined;
+            }
+        },
         // A notch towards the reader: the window narrows.
         wheel: { pixels: () => ({ x: 0, y: -100 }), notch: 100 },
         observeSize: () => () => {
@@ -256,6 +263,7 @@ function livePage(view: Span | null, xs: readonly number[] = Array.from({ length
         /** The chart turned disabled or loading, or back. */
         setInert: (value: boolean): void => {
             inert = value;
+            notifyInert();
         },
         /** Updates the chart's model attribute while leaving its first-frame rows attribute untouched, and wakes the observer. */
         rewriteModel: (next: Partial<ChartModel>): void => {
@@ -559,4 +567,20 @@ test("two-finger pinch zooms a zoomable chart's window in and out and sends once
 
     assert.ok(Math.abs((afterPan.to - afterPan.from) - (beforePan.to - beforePan.from)) < 1e-6);
     assert.ok(afterPan.from > beforePan.from);
+});
+
+test("turning inert cancels pending wheel settling and active drag without sending a window update", () => {
+    const page = livePage({ from: 20, to: 60 });
+
+    assert.equal(page.wheel(), true);
+    page.setInert(true);
+    settle();
+
+    assert.equal(page.sent(), 0);
+    assert.equal(page.raised(), 0);
+
+    page.setInert(false);
+    page.drag(-80, () => page.setInert(true));
+    assert.equal(page.sent(), 0);
+    assert.equal(page.raised(), 0);
 });

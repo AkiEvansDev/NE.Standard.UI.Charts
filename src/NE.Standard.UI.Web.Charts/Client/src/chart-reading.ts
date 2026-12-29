@@ -126,7 +126,7 @@ export class ChartReading {
         this.pointPress.cancel();
     }
 
-    public releaseChart(root: HTMLElement): void {
+    public releaseChart(root: HTMLElement, entry?: ChartEntry): void {
         if (this.shared === root)
             this.closeShared();
 
@@ -136,6 +136,16 @@ export class ChartReading {
         if (this.sector !== null && root.contains(this.sector)) {
             this.sector = null;
             this.tooltips.hide();
+        }
+
+        this.pointPress.cancel();
+
+        const targetEntry = entry ?? this.host.entryOf(root);
+
+        if (targetEntry !== undefined && (targetEntry.front !== null || targetEntry.bar !== null)) {
+            targetEntry.front = null;
+            targetEntry.bar = null;
+            markFront(targetEntry);
         }
     }
 

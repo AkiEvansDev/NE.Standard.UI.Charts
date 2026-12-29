@@ -107,6 +107,33 @@ export class ChartGestures {
         return wasScrubbed;
     }
 
+    public releaseChart(root: HTMLElement): void {
+        if (this.drag?.root === root) {
+            this.stopDrag?.();
+            root.classList.remove(ClientNames.dragging);
+            this.drag = null;
+            this.dragged = false;
+        }
+
+        for (const [id, touch] of [...this.touches]) {
+            if (touch.root === root)
+                this.touches.delete(id);
+        }
+
+        if (this.pinch?.root === root)
+            this.pinch = null;
+
+        if (this.scrub?.root === root) {
+            this.scrub = null;
+            this.scrubbed = false;
+        }
+
+        if (this.touches.size === 0 && this.pinch === null && this.scrub === null) {
+            this.stopTouch?.();
+            this.stopTouch = null;
+        }
+    }
+
     public dispose(): void {
         this.stopDrag?.();
         this.stopTouch?.();

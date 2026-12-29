@@ -106,6 +106,11 @@ export class ChartEngine {
         if (typeof stopStrings === "function")
             this.cleanups.push(stopStrings);
 
+        const stopInert = context.states.observeInert?.(root, RootSelector, () => this.inertChanged());
+
+        if (typeof stopInert === "function")
+            this.cleanups.push(stopInert);
+
         // A downloadable webfont finishing after the first frame keeps the same CSS `font-family` string while changing glyph widths.
         const ownerDoc = "fonts" in root ? root : root.ownerDocument ?? (typeof document !== "undefined" ? document : null);
         const fonts = (ownerDoc as { fonts?: EventTarget } | null)?.fonts;
@@ -145,6 +150,23 @@ export class ChartEngine {
         listen("pointerup", domEvent => this.reading.onTap(domEvent));
         listen("pointercancel", domEvent => this.reading.onTapCancel(domEvent));
         listen("click", domEvent => this.reading.onTapWords(domEvent));
+    }
+
+    private inertChanged(): void {
+        for (const chart of this.watched) {
+            if (!chart.isConnected || !this.states.isInert(chart))
+                continue;
+
+            const entry = this.charts.get(chart);
+
+            this.cancelSettling(chart);
+            this.gestures.releaseChart(chart);
+
+            if (entry !== undefined) {
+                entry.moved = false;
+                this.reading.releaseChart(chart, entry);
+            }
+        }
     }
 
     private wordsChanged(root: ParentNode): void {
